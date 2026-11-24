@@ -149,5 +149,74 @@ describe('OfflineSyncEngine P0 Critical Regression Tests', () => {
     // START should be dequeued as duplicate, and mapping created
     expect(useOfflineStore.getState().sessionMappings[session2Offline]).toBe('server-session-2');
   });
+
+  test('4. Circular deadlock resolved: Earlier session complete unblocks when subsequent session scans exist', async () => {
+    const session1RealId = 'cmwok54i78c9zhpxlukk08u9b';
+    const session2Offline = 'offline-session-1511';
+    const session2RealId = 'cmwok50bq8c6hhpxlrvxsr6dz';
+
+    // Session 1: complete mutation
+    await useOfflineStore.getState().enqueue(
+      `/patrol-sessions/${session1RealId}/complete`,
+      'PATCH',
+      { remarks: 'Patrol 1 completed.', offlineSessionId: session1RealId },
+      session1RealId,
+    );
+
+    // Session 2: start mutation
+    await useOfflineStore.getState().enqueue(
+      '/patrol-sessions/start',
+      'POST',
+      { assignmentId: 'assign-2', offlineSessionId: session2Offline, startedAt: '2026-11-20T05:22:00.000Z' },
+      session2Offline,
+    );
+
+    // Session 2: scan mutation
+    await useOfflineStore.getState().enqueue(
+      '/patrol-checkpoints/scan',
+      'POST',
+      { gateId: 'gate-2', patrolSessionId: session2Offline, offlineSessionId: session2Offline },
+      session2Offline,
+    );
+
+    // Session 2: complete mutation
+    await useOfflineStore.getState().enqueue(
+      `/patrol-sessions/${session2Offline}/complete`,
+      'PATCH',
+      { remarks: 'Patrol 2 completed.', offlineSessionId: session2Offline },
+      session2Offline,
+    );
+
+    // Ensure queue has 4 items
+    expect(useOfflineStore.getState().queue.length).toBe(4);
+
+    // Mock API requests sequentially:
+    // 1. Session 1 complete -> 200 OK
+    (apiClient.request as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { id: session1RealId, status: 'COMPLETED' },
+    });
+    // 2. Session 2 start -> 201 Created
+    (apiClient.request as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { id: session2RealId, status: 'IN_PROGRESS' },
+    });
+    // 3. Session 2 scan -> 201 Created
+    (apiClient.request as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { id: 'scan-cp-1', status: 'VERIFIED' },
+    });
+    // 4. Session 2 complete -> 200 OK
+    (apiClient.request as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      data: { id: session2RealId, status: 'COMPLETED' },
+    });
+
+    await offlineSyncEngine.sync();
+
+    // Verify all 4 mutations were successfully processed and queue is drained to 0
+    expect(apiClient.request).toHaveBeenCalledTimes(4);
+    expect(useOfflineStore.getState().queue.length).toBe(0);
+  });
 });
 

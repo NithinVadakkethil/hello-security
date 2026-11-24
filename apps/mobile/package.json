@@ -1,6 +1,6 @@
 {
   "name": "HelloOrbit",
-  "version": "0.0.1",
+  "version": "1.0.1",
   "private": true,
   "scripts": {
     "android": "react-native run-android && adb reverse tcp:3001 tcp:3001",

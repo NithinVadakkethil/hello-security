@@ -227,7 +227,7 @@ export class OfflineSyncEngine {
               if (itemOfflineId && mOfflineId) {
                 return mOfflineId === itemOfflineId;
               }
-              return true;
+              return false;
             });
 
             if (hasPendingScans) {
