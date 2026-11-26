@@ -341,7 +341,10 @@ export class PatrolSessionService {
     }
 
     if (patrol.status !== PatrolStatus.IN_PROGRESS && patrol.status !== PatrolStatus.PAUSED) {
-      if (patrol.status === PatrolStatus.COMPLETED) {
+      if (patrol.status === PatrolStatus.COMPLETED || patrol.status === PatrolStatus.CANCELLED) {
+        logger.info(
+          `[PatrolSessionService] Idempotent complete requested for session ${id} with status ${patrol.status}. Returning existing record.`,
+        );
         return patrol;
       }
       throw new AppError(

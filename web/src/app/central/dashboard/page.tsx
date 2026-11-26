@@ -149,6 +149,12 @@ export default function CentralDashboardPage() {
     totalCheckpointsScanned: 0,
     totalCheckpointsMissed: 0,
     avgCompliance: 0,
+    mandatoryCompleted: 0,
+    mandatoryMissed: 0,
+    mandatoryTotalDue: 0,
+    mandatoryComplianceRate: 0,
+    mandatoryCompletedPercentage: 0,
+    mandatoryMissedPercentage: 0,
   };
 
   const clientsList = dashboardData?.clients || [];
@@ -290,6 +296,81 @@ export default function CentralDashboardPage() {
               {global.incompletePatrolSessions ?? 0}
             </span>
             <span className="global-kpi-label">Incomplete Patrol Sessions</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push('/central/reports')}
+          className="global-kpi-card clickable"
+          aria-label="View mandatory patrols completed in reports"
+        >
+          <div
+            className="kpi-icon-badge"
+            style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10B981' }}
+          >
+            <CheckCircle2 size={20} />
+          </div>
+          <div className="kpi-text-box">
+            <span className="global-kpi-value" style={{ color: '#10B981' }}>
+              {global.mandatoryCompleted ?? 0}
+            </span>
+            <span className="global-kpi-label">Mandatory Patrols Completed</span>
+            <span
+              style={{
+                fontSize: '11px',
+                color: 'var(--text-muted)',
+                marginTop: '2px',
+              }}
+            >
+              {global.mandatoryCompletedPercentage ??
+                global.mandatoryComplianceRate ??
+                0}% ({global.mandatoryCompleted ?? 0} / {global.mandatoryTotalDue ?? 0} Due)
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push('/central/reports')}
+          className="global-kpi-card clickable"
+          aria-label="View mandatory patrols missed in reports"
+        >
+          <div
+            className="kpi-icon-badge"
+            style={{
+              background:
+                (global.mandatoryMissed ?? 0) > 0
+                  ? 'rgba(239, 68, 68, 0.12)'
+                  : 'rgba(148, 163, 184, 0.12)',
+              color:
+                (global.mandatoryMissed ?? 0) > 0 ? '#EF4444' : '#64748B',
+            }}
+          >
+            <AlertCircle size={20} />
+          </div>
+          <div className="kpi-text-box">
+            <span
+              className="global-kpi-value"
+              style={{
+                color:
+                  (global.mandatoryMissed ?? 0) > 0
+                    ? '#dc2626'
+                    : undefined,
+              }}
+            >
+              {global.mandatoryMissed ?? 0}
+            </span>
+            <span className="global-kpi-label">Mandatory Patrols Missed</span>
+            <span
+              style={{
+                fontSize: '11px',
+                color: 'var(--text-muted)',
+                marginTop: '2px',
+              }}
+            >
+              {global.mandatoryMissedPercentage ?? 0}% ({global.mandatoryMissed ?? 0} / {global.mandatoryTotalDue ?? 0} Due)
+            </span>
           </div>
         </button>
 

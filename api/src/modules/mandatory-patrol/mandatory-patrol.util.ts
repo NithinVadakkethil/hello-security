@@ -14,6 +14,77 @@ export interface MandatoryWindowResult {
   windowEnd: Date;
 }
 
+export interface MandatoryPatrolMetrics {
+  totalScheduled: number;
+  completed: number;
+  missed: number;
+  upcoming: number;
+  due: number;
+  totalDue: number;
+  completedPercentage: number;
+  missedPercentage: number;
+}
+
+/**
+ * Calculates completed, missed, and pending mandatory patrol counts and compliance percentages.
+ * - Completed: status is 'COMPLETED' or has a linked patrolSessionId.
+ * - Missed: not completed, AND (status is 'MISSED' or now > windowEnd).
+ * - Upcoming / Due: not completed, and now <= windowEnd and status is not 'MISSED'.
+ * - totalDue = completed + missed (only occurrences whose window has expired or are completed are due).
+ * - completedPercentage = totalDue > 0 ? round((completed / totalDue) * 100) : 0.
+ * - missedPercentage = totalDue > 0 ? round((missed / totalDue) * 100) : 0.
+ */
+export function calculateMandatoryPatrolMetrics(
+  instances: Array<{
+    status: string;
+    windowEnd: Date | string;
+    patrolSessionId?: string | null;
+    completedAt?: Date | string | null;
+  }>,
+  now: Date = new Date(),
+): MandatoryPatrolMetrics {
+  let completed = 0;
+  let missed = 0;
+  let upcoming = 0;
+  let due = 0;
+
+  for (const inst of instances) {
+    const isCompleted = inst.status === 'COMPLETED' || Boolean(inst.patrolSessionId);
+    if (isCompleted) {
+      completed++;
+      continue;
+    }
+
+    const windowEndDate = inst.windowEnd instanceof Date ? inst.windowEnd : new Date(inst.windowEnd);
+    const isWindowExpired = now > windowEndDate || inst.status === 'MISSED';
+
+    if (isWindowExpired) {
+      missed++;
+    } else {
+      if (inst.status === 'DUE') {
+        due++;
+      } else {
+        upcoming++;
+      }
+    }
+  }
+
+  const totalDue = completed + missed;
+  const completedPercentage = totalDue > 0 ? Math.round((completed / totalDue) * 100) : 0;
+  const missedPercentage = totalDue > 0 ? Math.round((missed / totalDue) * 100) : 0;
+
+  return {
+    totalScheduled: instances.length,
+    completed,
+    missed,
+    upcoming,
+    due,
+    totalDue,
+    completedPercentage,
+    missedPercentage,
+  };
+}
+
 /**
  * Normalizes user/admin time input to strict 24-hour "HH:mm" format.
  * Supports:

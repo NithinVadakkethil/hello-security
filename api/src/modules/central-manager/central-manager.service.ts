@@ -5,6 +5,7 @@ import { ErrorCodes } from '../../common/errors/ErrorCodes';
 import { HttpStatus } from '../../common/errors/HttpStatus';
 import { compareEmployeesByRoleOrder } from '../../common/utils/role-order.util';
 import { calculatePatrolSessionsAggregate } from '../../common/utils/checkpoint-eligibility.util';
+import { calculateMandatoryPatrolMetrics } from '../mandatory-patrol/mandatory-patrol.util';
 import { prisma } from '../../database/prisma';
 import { reportService } from '../report/report.service';
 import { summaryReportService } from '../report/summary-report.service';
@@ -447,6 +448,13 @@ export class CentralManagerService {
           totalCheckpoints: 0,
           totalConfiguredCheckpoints: 0,
           avgCompliance: 0,
+          mandatoryCompleted: 0,
+          mandatoryMissed: 0,
+          mandatoryScheduled: 0,
+          mandatoryTotalDue: 0,
+          mandatoryComplianceRate: 0,
+          mandatoryCompletedPercentage: 0,
+          mandatoryMissedPercentage: 0,
         },
         overview: {
           totalSites: 0,
@@ -465,6 +473,13 @@ export class CentralManagerService {
           totalCheckpoints: 0,
           totalConfiguredCheckpoints: 0,
           globalComplianceRate: 0,
+          mandatoryCompleted: 0,
+          mandatoryMissed: 0,
+          mandatoryScheduled: 0,
+          mandatoryTotalDue: 0,
+          mandatoryComplianceRate: 0,
+          mandatoryCompletedPercentage: 0,
+          mandatoryMissedPercentage: 0,
         },
         organizations: [],
         clients: [],
@@ -492,6 +507,7 @@ export class CentralManagerService {
       globalCheckpoints,
       totalConfiguredCheckpoints,
       finalizedPatrolSessions,
+      allMandatoryInstances,
     ] = await Promise.all([
       prisma.site.count({
         where: { clientId: { in: authorizedClientIds }, isActive: true },
@@ -586,6 +602,19 @@ export class CentralManagerService {
           },
         },
       }),
+      prisma.mandatoryPatrolInstance.findMany({
+        where: {
+          clientId: { in: authorizedClientIds },
+          ...(hasDateFilter ? { shiftDate: dateFilter } : {}),
+        },
+        select: {
+          id: true,
+          clientId: true,
+          status: true,
+          windowEnd: true,
+          patrolSessionId: true,
+        },
+      }),
     ]);
 
     const globalPatrolAggregates = calculatePatrolSessionsAggregate(finalizedPatrolSessions);
@@ -594,6 +623,12 @@ export class CentralManagerService {
       (s) => s.clientId === targetClientId,
     );
     const clientPatrolAggregates = calculatePatrolSessionsAggregate(clientFinalizedSessions);
+
+    const globalMandatoryMetrics = calculateMandatoryPatrolMetrics(allMandatoryInstances);
+    const clientMandatoryInstances = allMandatoryInstances.filter(
+      (m: any) => m.clientId === targetClientId,
+    );
+    const clientMandatoryMetrics = calculateMandatoryPatrolMetrics(clientMandatoryInstances);
 
     // 3. Deep Analytics for Selected Client
     const targetClientObj = clients.find((c) => c.id === targetClientId) || clients[0];
@@ -769,6 +804,13 @@ export class CentralManagerService {
         totalCheckpoints: totalConfiguredCheckpoints,
         totalConfiguredCheckpoints,
         avgCompliance: globalComplianceRate,
+        mandatoryCompleted: globalMandatoryMetrics.completed,
+        mandatoryMissed: globalMandatoryMetrics.missed,
+        mandatoryScheduled: globalMandatoryMetrics.totalScheduled,
+        mandatoryTotalDue: globalMandatoryMetrics.totalDue,
+        mandatoryComplianceRate: globalMandatoryMetrics.completedPercentage,
+        mandatoryCompletedPercentage: globalMandatoryMetrics.completedPercentage,
+        mandatoryMissedPercentage: globalMandatoryMetrics.missedPercentage,
       },
       overview: {
         totalSites: sitesCount,
@@ -787,6 +829,13 @@ export class CentralManagerService {
         totalCheckpoints: totalConfiguredCheckpoints,
         totalConfiguredCheckpoints,
         globalComplianceRate,
+        mandatoryCompleted: globalMandatoryMetrics.completed,
+        mandatoryMissed: globalMandatoryMetrics.missed,
+        mandatoryScheduled: globalMandatoryMetrics.totalScheduled,
+        mandatoryTotalDue: globalMandatoryMetrics.totalDue,
+        mandatoryComplianceRate: globalMandatoryMetrics.completedPercentage,
+        mandatoryCompletedPercentage: globalMandatoryMetrics.completedPercentage,
+        mandatoryMissedPercentage: globalMandatoryMetrics.missedPercentage,
       },
       organizations: clients,
       clients,
@@ -819,6 +868,13 @@ export class CentralManagerService {
               totalCheckpoints: clientConfiguredCheckpoints,
               totalConfiguredCheckpoints: clientConfiguredCheckpoints,
               complianceRate: cCompliance,
+              mandatoryCompleted: clientMandatoryMetrics.completed,
+              mandatoryMissed: clientMandatoryMetrics.missed,
+              mandatoryScheduled: clientMandatoryMetrics.totalScheduled,
+              mandatoryTotalDue: clientMandatoryMetrics.totalDue,
+              mandatoryComplianceRate: clientMandatoryMetrics.completedPercentage,
+              mandatoryCompletedPercentage: clientMandatoryMetrics.completedPercentage,
+              mandatoryMissedPercentage: clientMandatoryMetrics.missedPercentage,
             },
             checkpointSummary: clientCheckpoints,
             snagDistribution,

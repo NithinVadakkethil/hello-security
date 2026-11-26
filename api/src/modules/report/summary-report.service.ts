@@ -11,6 +11,7 @@ import {
   calculateEmployeeAssignedCheckpoints,
 } from '../../common/utils/checkpoint-eligibility.util';
 import { formatEmiratesId } from '../../common/utils/emirates-id.util';
+import { calculateMandatoryPatrolMetrics } from '../mandatory-patrol/mandatory-patrol.util';
 
 export type ReportPeriodType = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 
@@ -101,7 +102,10 @@ export interface ReportDataset {
     mandatoryScheduled: number;
     mandatoryCompleted: number;
     mandatoryMissed: number;
+    mandatoryTotalDue?: number;
     mandatoryCompliancePct: number;
+    mandatoryCompletedPercentage?: number;
+    mandatoryMissedPercentage?: number;
     totalCheckpoints: number;
     checkpointsScanned: number;
     checkpointsMissed: number;
@@ -306,7 +310,15 @@ export interface EmployeeCompletedPatrolsResult {
     totalCheckpointsRequired: number;
     averageCompliancePct: number;
     totalAssignedCheckpoints?: number;
+    mandatoryScheduled?: number;
+    mandatoryCompleted?: number;
+    mandatoryMissed?: number;
+    mandatoryTotalDue?: number;
+    mandatoryCompliancePct?: number;
+    mandatoryCompletedPercentage?: number;
+    mandatoryMissedPercentage?: number;
   };
+  mandatoryPatrols?: any;
   pagination: {
     page: number;
     limit: number;
@@ -705,11 +717,14 @@ export class SummaryReportService {
       orderBy: [{ shiftDate: 'desc' }, { sequence: 'asc' }],
     });
 
-    const mandatoryScheduled = mandatoryInstances.length;
-    const mandatoryCompleted = mandatoryInstances.filter((m) => m.status === 'COMPLETED').length;
-    const mandatoryMissed = mandatoryInstances.filter((m) => m.status === 'MISSED').length;
-    const mandatoryCompliancePct =
-      mandatoryScheduled > 0 ? Math.round((mandatoryCompleted / mandatoryScheduled) * 100) : 0;
+    const mandatoryMetrics = calculateMandatoryPatrolMetrics(mandatoryInstances);
+    const mandatoryScheduled = mandatoryMetrics.totalScheduled;
+    const mandatoryCompleted = mandatoryMetrics.completed;
+    const mandatoryMissed = mandatoryMetrics.missed;
+    const mandatoryTotalDue = mandatoryMetrics.totalDue;
+    const mandatoryCompletedPercentage = mandatoryMetrics.completedPercentage;
+    const mandatoryMissedPercentage = mandatoryMetrics.missedPercentage;
+    const mandatoryCompliancePct = mandatoryCompletedPercentage;
 
     // 5. Checkpoints & Incidents
     const getSessionRequiredCheckpointsCount = (p: any): number => {
@@ -1408,7 +1423,10 @@ export class SummaryReportService {
         mandatoryScheduled,
         mandatoryCompleted,
         mandatoryMissed,
+        mandatoryTotalDue,
         mandatoryCompliancePct,
+        mandatoryCompletedPercentage,
+        mandatoryMissedPercentage,
         totalCheckpoints,
         checkpointsScanned: completedCheckpointsCount,
         checkpointsMissed: Math.max(0, totalCheckpoints - completedCheckpointsCount),
@@ -1566,6 +1584,61 @@ export class SummaryReportService {
     const timezone = 'Asia/Dubai';
     const periodRange = this.computeDateRange(params);
     const { from, to, periodLabel, startDateStr, endDateStr } = periodRange;
+
+    // Mandatory Patrol Instances query for the period & filters
+    const dateOnlyFrom = new Date(`${startDateStr}T00:00:00.000Z`);
+    const dateOnlyTo = new Date(`${endDateStr}T23:59:59.999Z`);
+    const cleanRoleForMandatory = role ? role.toUpperCase().trim() : undefined;
+    const targetRoleEnum = cleanRoleForMandatory && cleanRoleForMandatory !== 'ALL'
+      ? (cleanRoleForMandatory === 'SECURITY_GUARD' || cleanRoleForMandatory === 'GUARD'
+          ? 'SECURITY'
+          : cleanRoleForMandatory)
+      : undefined;
+
+    const mandatoryInstances = await prisma.mandatoryPatrolInstance.findMany({
+      where: {
+        clientId: targetClientId,
+        shiftDate: { gte: dateOnlyFrom, lte: dateOnlyTo },
+        ...(siteId ? { assignment: { siteId } } : {}),
+        ...(shiftId ? { shiftId } : {}),
+        ...(targetRoleEnum ? { employee: { role: targetRoleEnum as any } } : {}),
+        ...(employeeId ? { employeeId } : {}),
+      },
+      include: {
+        employee: true,
+        shift: true,
+        assignment: {
+          include: {
+            site: true,
+            shift: true,
+          },
+        },
+      },
+      orderBy: [{ shiftDate: 'desc' }, { sequence: 'asc' }],
+    });
+
+    const mandatoryMetrics = calculateMandatoryPatrolMetrics(mandatoryInstances);
+
+    // Format mandatory rows for drill-down / future expansion
+    const mandatoryRows = mandatoryInstances.map((m) => {
+      const guardName = `${m.employee.firstName} ${m.employee.lastName || ''}`.trim();
+      const employeeRole = formatRoleLabel(m.employee.role, m.employee.designation);
+      return {
+        id: m.id,
+        sequence: m.sequence,
+        guardName,
+        employeeRole,
+        employeeNumber: m.employee?.employeeNumber || null,
+        emiratesId: formatEmiratesId(m.employee?.emiratesId),
+        siteName: m.assignment?.site?.name || 'Assigned Site',
+        shiftName: m.assignment?.shift?.name || m.shift?.name || 'Shift',
+        scheduledAt: formatPatrolDateTime(m.scheduledAt, timezone, false),
+        windowStart: formatPatrolDateTime(m.windowStart, timezone, false),
+        windowEnd: formatPatrolDateTime(m.windowEnd, timezone, false),
+        status: m.status,
+        completedAt: m.completedAt ? formatPatrolDateTime(m.completedAt, timezone, false) : null,
+      };
+    });
 
     const dateWindowFilter = {
       OR: [
@@ -1888,6 +1961,18 @@ export class SummaryReportService {
         totalCheckpointsRequired,
         averageCompliancePct,
         totalAssignedCheckpoints,
+        // Mandatory Patrol Metrics
+        mandatoryScheduled: mandatoryMetrics.totalScheduled,
+        mandatoryCompleted: mandatoryMetrics.completed,
+        mandatoryMissed: mandatoryMetrics.missed,
+        mandatoryTotalDue: mandatoryMetrics.totalDue,
+        mandatoryCompliancePct: mandatoryMetrics.completedPercentage,
+        mandatoryCompletedPercentage: mandatoryMetrics.completedPercentage,
+        mandatoryMissedPercentage: mandatoryMetrics.missedPercentage,
+      },
+      mandatoryPatrols: {
+        ...mandatoryMetrics,
+        rows: mandatoryRows,
       },
       pagination: {
         page,

@@ -73,6 +73,13 @@ const mockPatrolsResponse = {
     totalCheckpointsMissed: 2,
     totalCheckpointsRequired: 10,
     averageCompliancePct: 80,
+    mandatoryScheduled: 4,
+    mandatoryCompleted: 3,
+    mandatoryMissed: 1,
+    mandatoryTotalDue: 4,
+    mandatoryCompliancePct: 75,
+    mandatoryCompletedPercentage: 75,
+    mandatoryMissedPercentage: 25,
   },
   pagination: {
     currentPage: 1,
@@ -372,6 +379,14 @@ describe('Community Manager Periodic Reports Simplification', () => {
       expect(screen.getAllByText('2').length).toBeGreaterThan(0);
       expect(screen.getByText('Average Compliance')).toBeTruthy();
       expect(screen.getByText('80%')).toBeTruthy();
+
+      // Mandatory Patrol KPI cards MUST be rendered
+      expect(screen.getByText('Mandatory Patrols Completed')).toBeTruthy();
+      expect(screen.getByText('75% completed')).toBeTruthy();
+      expect(screen.getByText('3 / 4 Due')).toBeTruthy();
+      expect(screen.getByText('Mandatory Patrols Missed')).toBeTruthy();
+      expect(screen.getByText('25% missed')).toBeTruthy();
+      expect(screen.getByText('1 / 4 Due')).toBeTruthy();
 
       // Old heavy sections should NOT be rendered
       expect(screen.queryByText('Patrol Duration Summary')).toBeNull();

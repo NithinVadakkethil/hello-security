@@ -229,7 +229,7 @@ export class PatrolCheckpointService {
         patrol = await patrolSessionRepository.findActiveByEmployee(employeeId);
       }
 
-      // SAFE OFFLINE RECOVERY: If no active session is in progress, check if employee has a recently completed session
+      // SAFE OFFLINE RECOVERY: If no active session is in progress, check if employee has a recently completed or resolved session
       // where this queued scan belongs.
       if (!patrol) {
         const recentCompletedSession = await prisma.patrolSession.findFirst({
@@ -238,9 +238,9 @@ export class PatrolCheckpointService {
               { assignment: { employeeId } },
               { managerUserId: userOrEmp?.id },
             ],
-            status: 'COMPLETED',
+            status: { in: ['COMPLETED', 'CANCELLED'] },
           },
-          orderBy: { endedAt: 'desc' },
+          orderBy: [{ endedAt: 'desc' }, { updatedAt: 'desc' }],
           include: {
             assignment: {
               include: {

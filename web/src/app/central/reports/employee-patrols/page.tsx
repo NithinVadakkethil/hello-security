@@ -1,9 +1,11 @@
 'use client';
 
 import {
+  AlertCircle,
   ArrowLeft,
   Building2,
   Calendar,
+  CheckCircle2,
   Download,
   Eye,
   RefreshCw,
@@ -58,6 +60,13 @@ interface EmployeePatrolsData {
     totalCheckpointsScanned: number;
     totalCheckpointsRequired: number;
     averageCompliancePct: number;
+    mandatoryScheduled?: number;
+    mandatoryCompleted?: number;
+    mandatoryMissed?: number;
+    mandatoryTotalDue?: number;
+    mandatoryCompliancePct?: number;
+    mandatoryCompletedPercentage?: number;
+    mandatoryMissedPercentage?: number;
   };
   pagination: {
     page: number;
@@ -884,6 +893,137 @@ export default function EmployeeCompletedPatrolsPage() {
                 }}
               >
                 Checkpoint scan rate
+              </div>
+            </div>
+
+            {/* Mandatory Patrols Completed */}
+            <div
+              className="glass-card"
+              style={{
+                padding: '18px 20px',
+                borderRadius: '12px',
+                borderLeft: '4px solid #16a34a',
+                backgroundColor: 'var(--bg-card)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '6px',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: 'var(--text-secondary)',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Mandatory Patrols Completed
+                </span>
+                <CheckCircle2 size={16} style={{ color: '#16a34a' }} />
+              </div>
+              <div
+                style={{
+                  fontSize: '1.75rem',
+                  fontWeight: 800,
+                  color: '#16a34a',
+                }}
+              >
+                {data.summary.mandatoryCompleted ?? 0}
+              </div>
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
+                  marginTop: '4px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
+                <span style={{ fontWeight: 600, color: '#16a34a' }}>
+                  {data.summary.mandatoryCompletedPercentage ??
+                    data.summary.mandatoryCompliancePct ??
+                    0}% completed
+                </span>
+                <span>
+                  {data.summary.mandatoryCompleted ?? 0} /{' '}
+                  {data.summary.mandatoryTotalDue ?? 0} Due
+                </span>
+              </div>
+            </div>
+
+            {/* Mandatory Patrols Missed */}
+            <div
+              className="glass-card"
+              style={{
+                padding: '18px 20px',
+                borderRadius: '12px',
+                borderLeft: '4px solid #dc2626',
+                backgroundColor: 'var(--bg-card)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '6px',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: 'var(--text-secondary)',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Mandatory Patrols Missed
+                </span>
+                <AlertCircle size={16} style={{ color: '#dc2626' }} />
+              </div>
+              <div
+                style={{
+                  fontSize: '1.75rem',
+                  fontWeight: 800,
+                  color:
+                    (data.summary.mandatoryMissed ?? 0) > 0
+                      ? '#dc2626'
+                      : 'var(--text-primary)',
+                }}
+              >
+                {data.summary.mandatoryMissed ?? 0}
+              </div>
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--text-muted)',
+                  marginTop: '4px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
+                <span
+                  style={{
+                    fontWeight: 600,
+                    color:
+                      (data.summary.mandatoryMissed ?? 0) > 0
+                        ? '#dc2626'
+                        : 'var(--text-secondary)',
+                  }}
+                >
+                  {data.summary.mandatoryMissedPercentage ?? 0}% missed
+                </span>
+                <span>
+                  {data.summary.mandatoryMissed ?? 0} /{' '}
+                  {data.summary.mandatoryTotalDue ?? 0} Due
+                </span>
               </div>
             </div>
           </div>

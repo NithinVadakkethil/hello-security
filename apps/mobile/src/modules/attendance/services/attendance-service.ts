@@ -365,11 +365,33 @@ export const attendanceService = {
           businessDate,
         });
         const attData = response?.data || response;
-        if (attData?.checkInTimeRaw) {
+        const updated: AttendanceRecord = {
+          ...local,
+          id: attData?.id || local.id,
+          status: (attData?.status as AttendanceStatus) || 'PRESENT',
+          isOfflineCaptured: false,
+        };
+        const key = buildAttendanceStorageKey(employeeId, assignmentId, businessDate);
+        storage.set(key, JSON.stringify(updated));
+        attendanceService.appendHistory(employeeId, updated);
+        return updated;
+      } catch (err: any) {
+        const statusCode = err.response?.status;
+        const errMsg = err.response?.data?.message || err.message || '';
+        const errCode = err.response?.data?.error?.code || err.response?.data?.code;
+
+        // Idempotent recovery: If server already registered check-in for this shift/date
+        if (
+          statusCode === 400 &&
+          (errCode === 'ATTENDANCE_ALREADY_CHECKED_IN' ||
+            errCode === 'ATTENDANCE_ALREADY_COMPLETED' ||
+            errMsg.includes('already checked in') ||
+            errMsg.includes('already completed'))
+        ) {
+          console.log(`[AttendanceService] Server confirmed check-in already recorded for ${businessDate}. Reconciling local status to PRESENT.`);
           const updated: AttendanceRecord = {
             ...local,
-            id: attData.id || local.id,
-            status: (attData.status as AttendanceStatus) || 'PRESENT',
+            status: 'PRESENT',
             isOfflineCaptured: false,
           };
           const key = buildAttendanceStorageKey(employeeId, assignmentId, businessDate);
@@ -377,11 +399,68 @@ export const attendanceService = {
           attendanceService.appendHistory(employeeId, updated);
           return updated;
         }
-      } catch (err) {
-        console.warn('[AttendanceService] Sync check-in failed:', err);
+        console.warn('[AttendanceService] Sync check-in failed:', err.message);
       }
     }
     return local;
+  },
+
+  syncAllPendingAttendance: async (employeeId?: string): Promise<number> => {
+    if (!employeeId) return 0;
+    const history = attendanceService.getAttendanceHistory(employeeId);
+    const pendingRecords = history.filter(
+      (r) => r.status === 'PENDING_SYNC' || r.isOfflineCaptured
+    );
+
+    let syncedCount = 0;
+    for (const record of pendingRecords) {
+      try {
+        const response: any = await apiClient.post('/attendance/check-in', {
+          employeeId,
+          assignmentId: record.assignmentId,
+          siteId: record.siteId,
+          shiftId: record.shiftId,
+          businessDate: record.businessDate,
+        });
+        const attData = response?.data || response;
+        const updated: AttendanceRecord = {
+          ...record,
+          id: attData?.id || record.id,
+          status: (attData?.status as AttendanceStatus) || 'PRESENT',
+          isOfflineCaptured: false,
+        };
+        const key = buildAttendanceStorageKey(employeeId, record.assignmentId, record.businessDate);
+        storage.set(key, JSON.stringify(updated));
+        attendanceService.appendHistory(employeeId, updated);
+        syncedCount++;
+      } catch (err: any) {
+        const statusCode = err.response?.status;
+        const errMsg = err.response?.data?.message || err.message || '';
+        const errCode = err.response?.data?.error?.code || err.response?.data?.code;
+
+        if (
+          statusCode === 400 &&
+          (errCode === 'ATTENDANCE_ALREADY_CHECKED_IN' ||
+            errCode === 'ATTENDANCE_ALREADY_COMPLETED' ||
+            errMsg.includes('already checked in') ||
+            errMsg.includes('already completed'))
+        ) {
+          console.log(`[AttendanceService] Reconciled pending attendance for ${record.businessDate} to PRESENT.`);
+          const updated: AttendanceRecord = {
+            ...record,
+            status: 'PRESENT',
+            isOfflineCaptured: false,
+          };
+          const key = buildAttendanceStorageKey(employeeId, record.assignmentId, record.businessDate);
+          storage.set(key, JSON.stringify(updated));
+          attendanceService.appendHistory(employeeId, updated);
+          syncedCount++;
+        } else {
+          console.warn('[AttendanceService] Failed to sync pending attendance:', record.businessDate, err.message);
+        }
+      }
+    }
+    return syncedCount;
   },
 
   clearUserAttendance: (employeeId: string) => {

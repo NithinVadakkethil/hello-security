@@ -3,6 +3,7 @@ import { assertCentralManagerClientAccess } from '../../common/auth/central-mana
 import { AppError } from '../../common/errors/AppError';
 import { ErrorCodes } from '../../common/errors/ErrorCodes';
 import { HttpStatus } from '../../common/errors/HttpStatus';
+import { logger } from '../../common/logger/logger';
 import { formatPatrolDateTime } from '../../common/utils/date-formatter.util';
 import { prisma } from '../../database/prisma';
 import { attendanceReportService, AttendanceReportMetadata } from './attendance-report.service';
@@ -921,10 +922,15 @@ export class AttendanceService {
       const activeShiftId = activeRecord.shiftId;
       const sameShift = !targetShiftId || !activeShiftId || activeShiftId === targetShiftId;
       if (sameShift) {
-        throw new AppError(
-          HttpStatus.BAD_REQUEST,
-          'ATTENDANCE_ALREADY_CHECKED_IN',
-          'Employee is already checked in for this shift. Check out before checking in again.',
+        logger.info(
+          `[AttendanceService] Idempotent check-in replay for employee ${employee.id}. Returning existing active record ${activeRecord.id}.`,
+        );
+        return this.mapEmployeeToAttendanceRecord(
+          employee,
+          employee.assignments,
+          effectiveBusinessDateStr,
+          'Asia/Dubai',
+          activeRecord,
         );
       }
     }
@@ -940,18 +946,23 @@ export class AttendanceService {
     });
 
     if (existing) {
+      if (existing.checkInAt && !existing.checkOutAt) {
+        logger.info(
+          `[AttendanceService] Idempotent check-in replay for employee ${employee.id} on date ${effectiveBusinessDateStr}. Returning existing record ${existing.id}.`,
+        );
+        return this.mapEmployeeToAttendanceRecord(
+          employee,
+          employee.assignments,
+          effectiveBusinessDateStr,
+          'Asia/Dubai',
+          existing,
+        );
+      }
       if (existing.checkOutAt) {
         throw new AppError(
           HttpStatus.BAD_REQUEST,
           'ATTENDANCE_ALREADY_COMPLETED',
           'Attendance for this shift is already completed. Next check-in is allowed on the next scheduled shift.',
-        );
-      }
-      if (existing.checkInAt) {
-        throw new AppError(
-          HttpStatus.BAD_REQUEST,
-          'ATTENDANCE_ALREADY_CHECKED_IN',
-          'Employee is already checked in for this shift.',
         );
       }
     }

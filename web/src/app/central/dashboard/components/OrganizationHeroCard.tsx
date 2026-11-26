@@ -43,6 +43,12 @@ export interface SelectedClientData {
     totalCheckpoints?: number;
     totalConfiguredCheckpoints?: number;
     complianceRate: number;
+    mandatoryCompleted?: number;
+    mandatoryMissed?: number;
+    mandatoryTotalDue?: number;
+    mandatoryComplianceRate?: number;
+    mandatoryCompletedPercentage?: number;
+    mandatoryMissedPercentage?: number;
   };
   checkpointSummary?: {
     scanned: number;
@@ -289,6 +295,87 @@ export default function OrganizationHeroCard({ client, periodLabel }: Organizati
               {client.metrics.incompletePatrolSessionsCount ?? 0}
             </span>
             <span className="kpi-label">Incomplete Patrol Sessions</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push(`/central/reports?clientId=${client.id}`)}
+          className="kpi-card clickable"
+          aria-label="View mandatory completed patrols for this project"
+        >
+          <div
+            className="kpi-icon-box"
+            style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10B981' }}
+          >
+            <CheckCircle2 size={20} />
+          </div>
+          <div className="kpi-info">
+            <span className="kpi-value" style={{ color: '#10B981' }}>
+              {client.metrics.mandatoryCompleted ?? 0}
+            </span>
+            <span className="kpi-label">Mandatory Completed</span>
+            <span
+              style={{
+                fontSize: '11px',
+                color: 'var(--text-muted)',
+                marginTop: '2px',
+              }}
+            >
+              {client.metrics.mandatoryCompletedPercentage ??
+                client.metrics.mandatoryComplianceRate ??
+                0}
+              % ({client.metrics.mandatoryCompleted ?? 0} /{' '}
+              {client.metrics.mandatoryTotalDue ?? 0} Due)
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push(`/central/reports?clientId=${client.id}`)}
+          className="kpi-card clickable"
+          aria-label="View mandatory missed patrols for this project"
+        >
+          <div
+            className="kpi-icon-box"
+            style={{
+              background:
+                (client.metrics.mandatoryMissed ?? 0) > 0
+                  ? 'rgba(239, 68, 68, 0.12)'
+                  : 'rgba(148, 163, 184, 0.12)',
+              color:
+                (client.metrics.mandatoryMissed ?? 0) > 0
+                  ? '#EF4444'
+                  : '#64748B',
+            }}
+          >
+            <AlertCircle size={20} />
+          </div>
+          <div className="kpi-info">
+            <span
+              className="kpi-value"
+              style={{
+                color:
+                  (client.metrics.mandatoryMissed ?? 0) > 0
+                    ? '#dc2626'
+                    : undefined,
+              }}
+            >
+              {client.metrics.mandatoryMissed ?? 0}
+            </span>
+            <span className="kpi-label">Mandatory Missed</span>
+            <span
+              style={{
+                fontSize: '11px',
+                color: 'var(--text-muted)',
+                marginTop: '2px',
+              }}
+            >
+              {client.metrics.mandatoryMissedPercentage ?? 0}% (
+              {client.metrics.mandatoryMissed ?? 0} /{' '}
+              {client.metrics.mandatoryTotalDue ?? 0} Due)
+            </span>
           </div>
         </button>
 

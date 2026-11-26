@@ -7,6 +7,7 @@ import {
   AlertCircle,
   BarChart2,
   Calendar,
+  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
@@ -73,7 +74,10 @@ export interface ReportDataset {
     mandatoryScheduled: number;
     mandatoryCompleted: number;
     mandatoryMissed: number;
+    mandatoryTotalDue?: number;
     mandatoryCompliancePct: number;
+    mandatoryCompletedPercentage?: number;
+    mandatoryMissedPercentage?: number;
     totalCheckpoints: number;
     checkpointsScanned: number;
     checkpointsMissed: number;
@@ -2265,6 +2269,137 @@ export default function PeriodicReportGenerator({
                 </div>
               </div>
 
+              {/* Card 9: Mandatory Patrols Completed */}
+              <div
+                className="glass-card"
+                style={{
+                  padding: '18px 20px',
+                  borderRadius: '12px',
+                  borderLeft: '4px solid #16a34a',
+                  backgroundColor: 'var(--bg-card)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: 'var(--text-secondary)',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Mandatory Patrols Completed
+                  </span>
+                  <CheckCircle2 size={16} style={{ color: '#16a34a' }} />
+                </div>
+                <div
+                  style={{
+                    fontSize: '1.75rem',
+                    fontWeight: 800,
+                    color: '#16a34a',
+                  }}
+                >
+                  {centralPatrolsData.summary.mandatoryCompleted ?? 0}
+                </div>
+                <div
+                  style={{
+                    fontSize: '12px',
+                    color: 'var(--text-muted)',
+                    marginTop: '4px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                  }}
+                >
+                  <span style={{ fontWeight: 600, color: '#16a34a' }}>
+                    {centralPatrolsData.summary.mandatoryCompletedPercentage ??
+                      centralPatrolsData.summary.mandatoryCompliancePct ??
+                      0}% completed
+                  </span>
+                  <span>
+                    {centralPatrolsData.summary.mandatoryCompleted ?? 0} /{' '}
+                    {centralPatrolsData.summary.mandatoryTotalDue ?? 0} Due
+                  </span>
+                </div>
+              </div>
+
+              {/* Card 10: Mandatory Patrols Missed */}
+              <div
+                className="glass-card"
+                style={{
+                  padding: '18px 20px',
+                  borderRadius: '12px',
+                  borderLeft: '4px solid #dc2626',
+                  backgroundColor: 'var(--bg-card)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: 'var(--text-secondary)',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Mandatory Patrols Missed
+                  </span>
+                  <AlertCircle size={16} style={{ color: '#dc2626' }} />
+                </div>
+                <div
+                  style={{
+                    fontSize: '1.75rem',
+                    fontWeight: 800,
+                    color:
+                      (centralPatrolsData.summary.mandatoryMissed ?? 0) > 0
+                        ? '#dc2626'
+                        : 'var(--text-primary)',
+                  }}
+                >
+                  {centralPatrolsData.summary.mandatoryMissed ?? 0}
+                </div>
+                <div
+                  style={{
+                    fontSize: '12px',
+                    color: 'var(--text-muted)',
+                    marginTop: '4px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                  }}
+                >
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color:
+                        (centralPatrolsData.summary.mandatoryMissed ?? 0) > 0
+                          ? '#dc2626'
+                          : 'var(--text-secondary)',
+                    }}
+                  >
+                    {centralPatrolsData.summary.mandatoryMissedPercentage ?? 0}% missed
+                  </span>
+                  <span>
+                    {centralPatrolsData.summary.mandatoryMissed ?? 0} /{' '}
+                    {centralPatrolsData.summary.mandatoryTotalDue ?? 0} Due
+                  </span>
+                </div>
+              </div>
+
               {/* Card 9: Total Assigned Checkpoints (visible exclusively when one specific employee is selected) */}
               {isEmployeeScoped &&
                 centralPatrolsData.summary.totalAssignedCheckpoints !==
@@ -3081,17 +3216,28 @@ export default function PeriodicReportGenerator({
                 borderRadius: '12px',
                 border: '1px solid #e2e8f0',
                 backgroundColor: '#f8fafc',
+                borderLeft: '4px solid #16a34a',
               }}
             >
               <div
                 style={{
-                  fontSize: '0.75rem',
-                  color: '#64748b',
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '4px',
                 }}
               >
-                Mandatory Patrols Completed
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: '#64748b',
+                    fontWeight: 600,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Mandatory Patrols Completed
+                </span>
+                <CheckCircle2 size={16} style={{ color: '#16a34a' }} />
               </div>
               <div
                 style={{
@@ -3110,10 +3256,20 @@ export default function PeriodicReportGenerator({
                   fontSize: '0.75rem',
                   color: '#475569',
                   marginTop: '4px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
                 }}
               >
-                {reportData.summary.mandatoryCompleted ?? 0} /{' '}
-                {reportData.summary.mandatoryScheduled ?? 0} Scheduled Completed
+                <span style={{ fontWeight: 600, color: '#16a34a' }}>
+                  {reportData.summary.mandatoryCompletedPercentage ??
+                    reportData.summary.mandatoryCompliancePct ??
+                    0}% completed
+                </span>
+                <span>
+                  {reportData.summary.mandatoryCompleted ?? 0} /{' '}
+                  {reportData.summary.mandatoryTotalDue ?? reportData.summary.mandatoryScheduled ?? 0} Due
+                </span>
               </div>
             </div>
 
@@ -3124,17 +3280,28 @@ export default function PeriodicReportGenerator({
                 borderRadius: '12px',
                 border: '1px solid #e2e8f0',
                 backgroundColor: '#f8fafc',
+                borderLeft: '4px solid #dc2626',
               }}
             >
               <div
                 style={{
-                  fontSize: '0.75rem',
-                  color: '#64748b',
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '4px',
                 }}
               >
-                Mandatory Patrols Missed
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: '#64748b',
+                    fontWeight: 600,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Mandatory Patrols Missed
+                </span>
+                <AlertCircle size={16} style={{ color: '#dc2626' }} />
               </div>
               <div
                 style={{
@@ -3154,11 +3321,26 @@ export default function PeriodicReportGenerator({
                   fontSize: '0.75rem',
                   color: '#475569',
                   marginTop: '4px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
                 }}
               >
-                {(reportData.summary.mandatoryMissed ?? 0) === 0
-                  ? 'Zero missed scheduled patrols'
-                  : `${reportData.summary.mandatoryMissed} Missed Scheduled Patrols`}
+                <span
+                  style={{
+                    fontWeight: 600,
+                    color:
+                      (reportData.summary.mandatoryMissed ?? 0) > 0
+                        ? '#dc2626'
+                        : '#475569',
+                  }}
+                >
+                  {reportData.summary.mandatoryMissedPercentage ?? 0}% missed
+                </span>
+                <span>
+                  {reportData.summary.mandatoryMissed ?? 0} /{' '}
+                  {reportData.summary.mandatoryTotalDue ?? reportData.summary.mandatoryScheduled ?? 0} Due
+                </span>
               </div>
             </div>
 
