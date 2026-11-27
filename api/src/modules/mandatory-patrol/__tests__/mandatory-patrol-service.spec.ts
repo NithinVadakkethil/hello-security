@@ -13,6 +13,7 @@ jest.mock('../../../database/prisma', () => ({
       findMany: jest.fn(),
       upsert: jest.fn(),
       update: jest.fn(),
+      deleteMany: jest.fn(),
     },
   },
 }));
@@ -174,5 +175,249 @@ describe('MandatoryPatrolService — End-to-End Schedule & Sync Verification', (
     expect(upsertCalls[1].update.scheduledAt.toISOString()).toBe('2026-11-16T14:00:00.000Z');
     expect(upsertCalls[1].update.windowStart.toISOString()).toBe('2026-11-16T13:45:00.000Z');
     expect(upsertCalls[1].update.windowEnd.toISOString()).toBe('2026-11-16T15:00:00.000Z');
+  });
+
+  describe('Dynamic Mandatory Patrol Configurations (1, 2, 3, 4+ Patrols)', () => {
+    it('Scenario A: Handles single (1) mandatory patrol correctly', async () => {
+      const assignment1Patrol = {
+        ...mockAssignment,
+        id: 'asgn-1-patrol',
+        shift: {
+          id: 'shift-1-patrol',
+          name: 'Day - 1 Patrol',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrolConfigs: [
+            {
+              id: 'mpc-1',
+              sequence: 1,
+              requiredTime: '11:00',
+              windowBefore: 15,
+              windowAfter: 60,
+            },
+          ],
+        },
+      };
+
+      (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(assignment1Patrol);
+      (prisma.mandatoryPatrolInstance.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.mandatoryPatrolInstance.upsert as jest.Mock).mockImplementation((args) => Promise.resolve(args.create));
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue([]);
+
+      const shiftDate = new Date('2026-11-16T00:00:00.000Z');
+      const instances = await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        'asgn-1-patrol',
+        shiftDate,
+      );
+
+      expect(instances).toHaveLength(1);
+      expect(instances[0].sequence).toBe(1);
+      expect(instances[0].configId).toBe('mpc-1');
+      expect(instances[0].scheduledAt.toISOString()).toBe('2026-11-16T07:00:00.000Z'); // 11:00 AM Dubai (UTC+4)
+    });
+
+    it('Scenario C: Handles three (3) mandatory patrols independently', async () => {
+      const assignment3Patrols = {
+        ...mockAssignment,
+        id: 'asgn-3-patrols',
+        shift: {
+          id: 'shift-3-patrols',
+          name: 'Day - 3 Patrols',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrolConfigs: [
+            { id: 'mpc-1', sequence: 1, requiredTime: '10:00', windowBefore: 15, windowAfter: 60 },
+            { id: 'mpc-2', sequence: 2, requiredTime: '14:00', windowBefore: 15, windowAfter: 60 },
+            { id: 'mpc-3', sequence: 3, requiredTime: '18:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        },
+      };
+
+      (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(assignment3Patrols);
+      (prisma.mandatoryPatrolInstance.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.mandatoryPatrolInstance.upsert as jest.Mock).mockImplementation((args) => Promise.resolve(args.create));
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue([]);
+
+      const shiftDate = new Date('2026-11-16T00:00:00.000Z');
+      const instances = await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        'asgn-3-patrols',
+        shiftDate,
+      );
+
+      expect(instances).toHaveLength(3);
+      expect(instances[0].sequence).toBe(1);
+      expect(instances[0].scheduledAt.toISOString()).toBe('2026-11-16T06:00:00.000Z'); // 10:00 AM Dubai
+      expect(instances[1].sequence).toBe(2);
+      expect(instances[1].scheduledAt.toISOString()).toBe('2026-11-16T10:00:00.000Z'); // 14:00 Dubai
+      expect(instances[2].sequence).toBe(3);
+      expect(instances[2].scheduledAt.toISOString()).toBe('2026-11-16T14:00:00.000Z'); // 18:00 Dubai
+    });
+
+    it('Scenario D: Handles four (4) mandatory patrols independently', async () => {
+      const assignment4Patrols = {
+        ...mockAssignment,
+        id: 'asgn-4-patrols',
+        shift: {
+          id: 'shift-4-patrols',
+          name: 'Day - 4 Patrols',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrolConfigs: [
+            { id: 'mpc-1', sequence: 1, requiredTime: '09:00', windowBefore: 15, windowAfter: 30 },
+            { id: 'mpc-2', sequence: 2, requiredTime: '12:00', windowBefore: 15, windowAfter: 30 },
+            { id: 'mpc-3', sequence: 3, requiredTime: '15:00', windowBefore: 15, windowAfter: 30 },
+            { id: 'mpc-4', sequence: 4, requiredTime: '18:00', windowBefore: 15, windowAfter: 30 },
+          ],
+        },
+      };
+
+      (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(assignment4Patrols);
+      (prisma.mandatoryPatrolInstance.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.mandatoryPatrolInstance.upsert as jest.Mock).mockImplementation((args) => Promise.resolve(args.create));
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue([]);
+
+      const shiftDate = new Date('2026-11-16T00:00:00.000Z');
+      const instances = await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        'asgn-4-patrols',
+        shiftDate,
+      );
+
+      expect(instances).toHaveLength(4);
+      expect(instances[0].sequence).toBe(1);
+      expect(instances[1].sequence).toBe(2);
+      expect(instances[2].sequence).toBe(3);
+      expect(instances[3].sequence).toBe(4);
+    });
+
+    it('Scenario E: Handles overnight shift with 3 mandatory patrols crossing midnight', async () => {
+      const assignmentNight = {
+        ...mockAssignment,
+        id: 'asgn-night',
+        shift: {
+          id: 'shift-night',
+          name: 'Night Shift Multi',
+          startTime: '22:00',
+          endTime: '09:00',
+          mandatoryPatrolConfigs: [
+            { id: 'mpc-1', sequence: 1, requiredTime: '23:30', windowBefore: 15, windowAfter: 45 },
+            { id: 'mpc-2', sequence: 2, requiredTime: '02:00', windowBefore: 15, windowAfter: 45 },
+            { id: 'mpc-3', sequence: 3, requiredTime: '06:00', windowBefore: 15, windowAfter: 45 },
+          ],
+        },
+      };
+
+      (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(assignmentNight);
+      (prisma.mandatoryPatrolInstance.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.mandatoryPatrolInstance.upsert as jest.Mock).mockImplementation((args) => Promise.resolve(args.create));
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue([]);
+
+      const shiftDate = new Date('2026-11-16T00:00:00.000Z');
+      const instances = await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        'asgn-night',
+        shiftDate,
+      );
+
+      expect(instances).toHaveLength(3);
+
+      // Patrol 1: Nov 16 23:30 Dubai = Nov 16 19:30 UTC
+      expect(instances[0].scheduledAt.toISOString()).toBe('2026-11-16T19:30:00.000Z');
+
+      // Patrol 2: Nov 17 02:00 Dubai = Nov 16 22:00 UTC (advances day across midnight)
+      expect(instances[1].scheduledAt.toISOString()).toBe('2026-11-16T22:00:00.000Z');
+
+      // Patrol 3: Nov 17 06:00 Dubai = Nov 17 02:00 UTC
+      expect(instances[2].scheduledAt.toISOString()).toBe('2026-11-17T02:00:00.000Z');
+    });
+
+    it('Scenario F: Cleans up obsolete future instances when shift is reduced from 3 to 1 patrol', async () => {
+      const assignmentReduced = {
+        ...mockAssignment,
+        id: 'asgn-reduced',
+        shift: {
+          id: 'shift-reduced',
+          name: 'Day - Reduced to 1',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrolConfigs: [
+            { id: 'mpc-1', sequence: 1, requiredTime: '11:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        },
+      };
+
+      (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(assignmentReduced);
+      (prisma.mandatoryPatrolInstance.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.mandatoryPatrolInstance.upsert as jest.Mock).mockImplementation((args) => Promise.resolve(args.create));
+
+      // Obsolete instances found for sequence 2 and 3
+      const obsoleteMock = [
+        { id: 'inst-obsolete-2', sequence: 2, status: 'UPCOMING' },
+        { id: 'inst-obsolete-3', sequence: 3, status: 'DUE' },
+      ];
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue(obsoleteMock);
+      (prisma.mandatoryPatrolInstance.deleteMany as jest.Mock).mockResolvedValue({ count: 2 });
+
+      const shiftDate = new Date('2026-11-16T00:00:00.000Z');
+      const instances = await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        'asgn-reduced',
+        shiftDate,
+      );
+
+      expect(instances).toHaveLength(1);
+      expect(prisma.mandatoryPatrolInstance.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['inst-obsolete-2', 'inst-obsolete-3'] } },
+      });
+    });
+
+    it('Scenario G: handlePatrolCompleted satisfies only ONE mandatory patrol per patrol completion', async () => {
+      const now = new Date('2026-11-16T07:10:00.000Z'); // 11:10 AM Dubai (within Patrol 1 window: 10:45 - 12:00)
+      const mockSession = {
+        id: 'session-123',
+        assignmentId: 'asgn-rt11-day',
+        endedAt: now,
+        clientId: 'client-kaizen-ct',
+      };
+
+      const candidates = [
+        {
+          id: 'inst-p1',
+          sequence: 1,
+          status: 'DUE',
+          scheduledAt: new Date('2026-11-16T07:00:00.000Z'),
+          windowStart: new Date('2026-11-16T06:45:00.000Z'),
+          windowEnd: new Date('2026-11-16T08:00:00.000Z'),
+          employeeId: 'emp-jithin',
+          clientId: 'client-kaizen-ct',
+          employee: { firstName: 'Jithin', lastName: '', role: 'SECURITY' },
+          assignment: { siteId: 'site-rt11', shiftId: 'shift-day-rt11' },
+        },
+        {
+          id: 'inst-p2',
+          sequence: 2,
+          status: 'UPCOMING',
+          scheduledAt: new Date('2026-11-16T14:00:00.000Z'),
+          windowStart: new Date('2026-11-16T13:45:00.000Z'),
+          windowEnd: new Date('2026-11-16T15:00:00.000Z'),
+          employeeId: 'emp-jithin',
+          clientId: 'client-kaizen-ct',
+          employee: { firstName: 'Jithin', lastName: '', role: 'SECURITY' },
+          assignment: { siteId: 'site-rt11', shiftId: 'shift-day-rt11' },
+        },
+      ];
+
+      (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue(candidates);
+      (prisma.mandatoryPatrolInstance.update as jest.Mock).mockResolvedValue({ ...candidates[0], status: 'COMPLETED' });
+
+      const satisfied = await mandatoryPatrolService.handlePatrolCompleted(mockSession);
+
+      expect(satisfied).toBe(true);
+      // Ensure only Patrol 1 was marked as COMPLETED
+      expect(prisma.mandatoryPatrolInstance.update).toHaveBeenCalledTimes(1);
+      expect(prisma.mandatoryPatrolInstance.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'inst-p1' },
+          data: expect.objectContaining({ status: 'COMPLETED' }),
+        }),
+      );
+    });
   });
 });

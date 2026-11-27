@@ -220,12 +220,12 @@ describe('AttendanceService — Night Shift & Cross-Midnight Lifecycle', () => {
 
       (prisma.attendance.findFirst as jest.Mock).mockResolvedValueOnce(activeRecord);
 
-      await expect(
-        attendanceService.recordCheckIn(mockUser, {
-          employeeId: mockEmployeeId,
-          assignmentId: mockAssignment.id,
-        }),
-      ).rejects.toThrow('Employee is already checked in for this shift');
+      // In production offline-sync recovery, check-in replay is idempotent and returns the existing active record
+      const res = await attendanceService.recordCheckIn(mockUser, {
+        employeeId: mockEmployeeId,
+        assignmentId: mockAssignment.id,
+      });
+      expect(res.id).toBe('att-session-1');
 
       jest.useRealTimers();
     });

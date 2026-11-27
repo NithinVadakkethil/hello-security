@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
-import { ShieldAlert, CheckCircle2, Clock, AlertTriangle } from 'lucide-react-native';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { ShieldAlert, CheckCircle2, Clock, AlertTriangle, Play } from 'lucide-react-native';
 import { useTheme } from '../../../app/hooks/useTheme';
 import { apiClient } from '../../../app/api/api-client';
 import { Card } from '../../dashboard/components/WidgetCard';
@@ -34,6 +34,17 @@ export interface MandatoryScheduleData {
 
 export function MandatoryPatrolWidget() {
   const { colors } = useTheme();
+  const navigation = useNavigation<any>();
+
+  const handleStartPatrol = () => {
+    navigation.navigate('Dashboard', {
+      screen: 'PatrolTab',
+      params: {
+        assignmentId: data?.assignment?.id,
+      },
+    });
+  };
+
   const [data, setData] = useState<MandatoryScheduleData | null>(() => {
     try {
       const cached = storage.getString('cached_mandatory_patrol_schedule');
@@ -135,7 +146,9 @@ export function MandatoryPatrolWidget() {
             </Text>
           </View>
           <View style={[styles.typePill, { backgroundColor: colors.primary + '18' }]}>
-            <Text style={[styles.typePillText, { color: colors.primary }]}>2 Mandatory Patrols</Text>
+            <Text style={[styles.typePillText, { color: colors.primary }]}>
+              {data.mandatoryPatrols.length} Mandatory Patrol{data.mandatoryPatrols.length === 1 ? '' : 's'}
+            </Text>
           </View>
         </View>
 
@@ -171,6 +184,16 @@ export function MandatoryPatrolWidget() {
                   </Text>
                 )}
               </View>
+
+              {isDue && (
+                <TouchableOpacity
+                  style={[styles.patrolActionBtn, { backgroundColor: '#EF4444' }]}
+                  onPress={handleStartPatrol}
+                >
+                  <Play size={12} color="#fff" fill="#fff" />
+                  <Text style={styles.patrolActionText}>Patrol</Text>
+                </TouchableOpacity>
+              )}
             </View>
           );
         })}
@@ -252,6 +275,20 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 10,
+    fontWeight: '800',
+  },
+  patrolActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  patrolActionText: {
+    color: '#fff',
+    fontSize: 12,
     fontWeight: '800',
   },
 });
