@@ -204,3 +204,40 @@ export function calculateMandatoryWindow(
     windowEnd,
   };
 }
+
+/**
+ * Checks whether a given target time (e.g. "11:00") falls within the operational hours of a shift.
+ * Supports:
+ * - Standard day shifts (e.g. 08:00 - 20:00)
+ * - Overnight shifts crossing midnight (e.g. 20:00 - 08:00, 22:00 - 09:00)
+ * - 24-hour shifts
+ * Returns false if any time input is invalid or start == end.
+ */
+export function isTimeWithinShift(
+  targetTimeStr?: string | null,
+  shiftStartTimeStr?: string | null,
+  shiftEndTimeStr?: string | null,
+): boolean {
+  const targetMins = parseTimeToMinutes(targetTimeStr);
+  const startMins = parseTimeToMinutes(shiftStartTimeStr);
+  const endMins = parseTimeToMinutes(shiftEndTimeStr);
+
+  if (targetMins === null || startMins === null || endMins === null) {
+    return false;
+  }
+
+  if (startMins === endMins) {
+    return false;
+  }
+
+  // Day shift (e.g. 08:00 to 20:00)
+  if (startMins < endMins) {
+    return targetMins >= startMins && targetMins <= endMins;
+  }
+
+  // Overnight shift crossing midnight (e.g. 20:00 to 08:00, or 22:00 to 09:00)
+  // Target is either on or after startMins (evening before midnight)
+  // OR on or before endMins (morning after midnight)
+  return targetMins >= startMins || targetMins <= endMins;
+}
+

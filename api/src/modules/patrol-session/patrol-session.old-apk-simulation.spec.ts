@@ -38,6 +38,7 @@ describe('Phase 3 — Simulation of Installed Old APK Request Sequence', () => {
 
     // No active patrol exists at beginning of cycle
     jest.spyOn(patrolSessionRepository, 'findActiveByEmployee').mockResolvedValue(null);
+    jest.spyOn(prisma.faceEnrollment, 'findUnique').mockResolvedValue({ id: 'fe-1', status: 'REGISTERED' } as any);
     jest.spyOn(assignmentRepository, 'findById').mockResolvedValue(mockSession1.assignment as any);
     jest.spyOn(prisma.guardAssignment, 'findUnique').mockResolvedValue(mockSession1.assignment as any);
     jest.spyOn(assignmentRepository, 'findEmployeeActiveAssignment').mockResolvedValue(mockSession1.assignment as any);

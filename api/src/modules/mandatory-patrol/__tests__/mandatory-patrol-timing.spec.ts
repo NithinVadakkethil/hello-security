@@ -4,6 +4,7 @@ import {
   calculateMandatoryWindow,
   getEffectiveShiftDate,
   isValidTimeFormat,
+  isTimeWithinShift,
 } from '../mandatory-patrol.util';
 import { createShiftSchema, updateShiftSchema } from '../../shift/shift.schema';
 import { formatPatrolTime } from '../../../common/utils/date-formatter.util';
@@ -389,6 +390,134 @@ describe('Mandatory Patrol Timing & Normalization Suite', () => {
 
       expect(isCorruptedFalseMissed(corruptedInstance)).toBe(true);
       expect(isCorruptedFalseMissed(legitimateMidnightInstance)).toBe(false);
+    });
+  });
+
+  describe('6. isTimeWithinShift & Dynamic Mandatory Patrol Validation', () => {
+    describe('isTimeWithinShift', () => {
+      it('validates day shifts (08:00 to 20:00)', () => {
+        expect(isTimeWithinShift('08:00', '08:00', '20:00')).toBe(true);
+        expect(isTimeWithinShift('11:00', '08:00', '20:00')).toBe(true);
+        expect(isTimeWithinShift('14:00', '08:00', '20:00')).toBe(true);
+        expect(isTimeWithinShift('20:00', '08:00', '20:00')).toBe(true);
+        expect(isTimeWithinShift('07:59', '08:00', '20:00')).toBe(false);
+        expect(isTimeWithinShift('20:01', '08:00', '20:00')).toBe(false);
+        expect(isTimeWithinShift('23:00', '08:00', '20:00')).toBe(false);
+        expect(isTimeWithinShift('02:00', '08:00', '20:00')).toBe(false);
+      });
+
+      it('validates overnight shifts crossing midnight (22:00 to 09:00)', () => {
+        // Evening portion
+        expect(isTimeWithinShift('22:00', '22:00', '09:00')).toBe(true);
+        expect(isTimeWithinShift('23:30', '22:00', '09:00')).toBe(true);
+        // Midnight
+        expect(isTimeWithinShift('00:00', '22:00', '09:00')).toBe(true);
+        // Morning portion
+        expect(isTimeWithinShift('01:00', '22:00', '09:00')).toBe(true);
+        expect(isTimeWithinShift('05:00', '22:00', '09:00')).toBe(true);
+        expect(isTimeWithinShift('09:00', '22:00', '09:00')).toBe(true);
+        // Outside shift
+        expect(isTimeWithinShift('09:01', '22:00', '09:00')).toBe(false);
+        expect(isTimeWithinShift('12:00', '22:00', '09:00')).toBe(false);
+        expect(isTimeWithinShift('15:00', '22:00', '09:00')).toBe(false);
+        expect(isTimeWithinShift('21:59', '22:00', '09:00')).toBe(false);
+      });
+
+      it('returns false for invalid inputs or same start/end time', () => {
+        expect(isTimeWithinShift(null, '08:00', '20:00')).toBe(false);
+        expect(isTimeWithinShift('11:00', null, '20:00')).toBe(false);
+        expect(isTimeWithinShift('11:00', '08:00', null)).toBe(false);
+        expect(isTimeWithinShift('11:00', '08:00', '08:00')).toBe(false);
+        expect(isTimeWithinShift('invalid', '08:00', '20:00')).toBe(false);
+      });
+    });
+
+    describe('createShiftSchema dynamic mandatoryPatrols validation', () => {
+      it('accepts 1 mandatory patrol', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Day - 1 Patrol',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrols: [
+            { requiredTime: '11:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        });
+        expect(result.success).toBe(true);
+      });
+
+      it('accepts 3 mandatory patrols', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Day - 3 Patrols',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrols: [
+            { requiredTime: '10:00', windowBefore: 15, windowAfter: 60 },
+            { requiredTime: '14:00', windowBefore: 15, windowAfter: 60 },
+            { requiredTime: '18:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        });
+        expect(result.success).toBe(true);
+      });
+
+      it('accepts 4 mandatory patrols', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Day - 4 Patrols',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrols: [
+            { requiredTime: '09:00', windowBefore: 15, windowAfter: 30 },
+            { requiredTime: '12:00', windowBefore: 15, windowAfter: 30 },
+            { requiredTime: '15:00', windowBefore: 15, windowAfter: 30 },
+            { requiredTime: '18:00', windowBefore: 15, windowAfter: 30 },
+          ],
+        });
+        expect(result.success).toBe(true);
+      });
+
+      it('rejects duplicate mandatory patrol times', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Day - Duplicates',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrols: [
+            { requiredTime: '11:00', windowBefore: 15, windowAfter: 60 },
+            { requiredTime: '11:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.issues.some((i) => i.message.includes('Duplicate'))).toBe(true);
+        }
+      });
+
+      it('rejects mandatory patrol times falling outside shift operational hours', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Day - Outside',
+          startTime: '08:00',
+          endTime: '20:00',
+          mandatoryPatrols: [
+            { requiredTime: '22:00', windowBefore: 15, windowAfter: 60 },
+          ],
+        });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.issues.some((i) => i.message.includes('outside shift operational hours'))).toBe(true);
+        }
+      });
+
+      it('accepts overnight shift with multiple patrols across midnight', () => {
+        const result = createShiftSchema.safeParse({
+          name: 'Night - Multi Across Midnight',
+          startTime: '22:00',
+          endTime: '09:00',
+          mandatoryPatrols: [
+            { requiredTime: '23:30', windowBefore: 15, windowAfter: 45 },
+            { requiredTime: '02:00', windowBefore: 15, windowAfter: 45 },
+            { requiredTime: '06:00', windowBefore: 15, windowAfter: 45 },
+          ],
+        });
+        expect(result.success).toBe(true);
+      });
     });
   });
 });

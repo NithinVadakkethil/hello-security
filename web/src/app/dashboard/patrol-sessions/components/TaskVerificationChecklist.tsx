@@ -1,4 +1,9 @@
 import {
+  cleanSystemRemark,
+  isSystemSyncRemark,
+} from '@/lib/checkpoint-timeline';
+import { formatPatrolDateTime } from '@/lib/date-formatter';
+import {
   Calendar,
   Camera,
   CheckCircle2,
@@ -13,11 +18,6 @@ import {
 import { useState } from 'react';
 import { resolveImageUrl } from '../../../../lib/image';
 import { isRoleMatching } from '../../../utils/role-matching';
-import { formatPatrolDateTime } from '@/lib/date-formatter';
-import {
-  isSystemSyncRemark,
-  cleanSystemRemark,
-} from '@/lib/checkpoint-timeline';
 
 export interface SubTaskResult {
   id: string;
@@ -161,11 +161,16 @@ export default function TaskVerificationChecklist({
           }
 
           if (shouldInclude) {
-            const normName = st.taskName ? st.taskName.trim().toLowerCase() : '';
-            const matchedRes = responseMap.get(st.id) || (normName ? responseMap.get(normName) : undefined);
+            const normName = st.taskName
+              ? st.taskName.trim().toLowerCase()
+              : '';
+            const matchedRes =
+              responseMap.get(st.id) ||
+              (normName ? responseMap.get(normName) : undefined);
             if (matchedRes) {
               if (matchedRes.id) matchedResponseIds.add(matchedRes.id);
-              if (matchedRes.gateSubTaskId) matchedResponseIds.add(matchedRes.gateSubTaskId);
+              if (matchedRes.gateSubTaskId)
+                matchedResponseIds.add(matchedRes.gateSubTaskId);
             }
 
             taskMap.set(st.id, {
@@ -176,8 +181,11 @@ export default function TaskVerificationChecklist({
               role: matchedRes?.roleSnapshot || stRole,
               answer: matchedRes?.answer || null,
               remarks: matchedRes?.remarks || null,
-              images: Array.isArray(matchedRes?.images) ? matchedRes.images : [],
-              completedAt: matchedRes?.answeredAt || matchedRes?.createdAt || null,
+              images: Array.isArray(matchedRes?.images)
+                ? matchedRes.images
+                : [],
+              completedAt:
+                matchedRes?.answeredAt || matchedRes?.createdAt || null,
             });
           }
         }
@@ -189,7 +197,10 @@ export default function TaskVerificationChecklist({
       subTaskResponses.forEach((res: any) => {
         const subTaskId = res.gateSubTaskId || res.id;
         const title =
-          res.taskNameSnapshot || res.gateSubTask?.taskName || res.title || 'Verification Task';
+          res.taskNameSnapshot ||
+          res.gateSubTask?.taskName ||
+          res.title ||
+          'Verification Task';
         const description = res.gateSubTask?.description || res.description;
         const stRole = res.roleSnapshot || res.gateSubTask?.role || 'SECURITY';
 
@@ -197,9 +208,13 @@ export default function TaskVerificationChecklist({
           Array.isArray(res.images) && res.images.length > 0 ? res.images : [];
 
         const normName = title.trim().toLowerCase();
-        const isMatched = (res.id && matchedResponseIds.has(res.id)) || (res.gateSubTaskId && matchedResponseIds.has(res.gateSubTaskId));
+        const isMatched =
+          (res.id && matchedResponseIds.has(res.id)) ||
+          (res.gateSubTaskId && matchedResponseIds.has(res.gateSubTaskId));
 
-        const existing = taskMap.get(subTaskId) || (normName ? taskMap.get(normName) : undefined);
+        const existing =
+          taskMap.get(subTaskId) ||
+          (normName ? taskMap.get(normName) : undefined);
         if (existing) {
           existing.answer = res.answer;
           existing.remarks = res.remarks;
@@ -663,8 +678,8 @@ export default function TaskVerificationChecklist({
                                 isSystemSyncRemark(task.remarks)
                                   ? '#94a3b8'
                                   : isNo
-                                  ? '#ef4444'
-                                  : 'var(--primary)'
+                                    ? '#ef4444'
+                                    : 'var(--primary)'
                               }`,
                               fontSize: '0.8rem',
                               color: 'var(--text-secondary)',
@@ -815,7 +830,7 @@ export default function TaskVerificationChecklist({
                           }}
                         >
                           <CheckCircle2 size={13} />
-                          <span>YES</span>
+                          <span>All In Order</span>
                         </span>
                       ) : isNo ? (
                         <span
@@ -834,7 +849,7 @@ export default function TaskVerificationChecklist({
                           }}
                         >
                           <XCircle size={13} />
-                          <span>NO</span>
+                          <span>Not In Order</span>
                         </span>
                       ) : (
                         <span

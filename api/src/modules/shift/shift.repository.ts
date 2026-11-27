@@ -12,6 +12,11 @@ export class ShiftRepository {
       where: {
         id,
       },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
+      },
     });
   }
 
@@ -21,6 +26,11 @@ export class ShiftRepository {
         clientId,
         shiftCode,
       },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
+      },
     });
   }
 
@@ -29,6 +39,11 @@ export class ShiftRepository {
       where: {
         clientId,
         name,
+      },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
       },
     });
   }
@@ -72,6 +87,11 @@ export class ShiftRepository {
           ...(isActive !== undefined && { isActive }),
           assignments: { some: { siteId, isActive: true } },
         },
+        include: {
+          mandatoryPatrolConfigs: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
         orderBy: {
           createdAt: 'desc',
         },
@@ -85,6 +105,11 @@ export class ShiftRepository {
       where: {
         ...(clientId ? { clientId } : {}),
         ...(isActive !== undefined && { isActive }),
+      },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
       },
       orderBy: {
         createdAt: 'desc',

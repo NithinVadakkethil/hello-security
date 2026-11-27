@@ -20,6 +20,56 @@ import { mandatoryPatrolService } from '../mandatory-patrol/mandatory-patrol.ser
 import { DEFAULT_TIMEZONE } from '../../common/utils/date-formatter.util';
 import { logger } from '../../common/logger/logger';
 
+export function formatShiftResponse(shift: any) {
+  if (!shift) return shift;
+
+  let mandatoryPatrols: any[] = [];
+  if (shift.mandatoryPatrolConfigs && Array.isArray(shift.mandatoryPatrolConfigs) && shift.mandatoryPatrolConfigs.length > 0) {
+    mandatoryPatrols = shift.mandatoryPatrolConfigs.map((c: any) => ({
+      id: c.id,
+      sequence: c.sequence,
+      requiredTime: c.requiredTime,
+      windowBefore: c.windowBefore,
+      windowAfter: c.windowAfter,
+    }));
+  } else {
+    // Backward-compatibility synthesis from legacy columns
+    if (shift.mandatoryPatrol1Time) {
+      mandatoryPatrols.push({
+        id: `mpc_1_${shift.id}`,
+        sequence: 1,
+        requiredTime: shift.mandatoryPatrol1Time,
+        windowBefore: shift.mandatoryPatrol1WindowBefore ?? 15,
+        windowAfter: shift.mandatoryPatrol1WindowAfter ?? 15,
+      });
+    }
+    if (shift.mandatoryPatrol2Time) {
+      mandatoryPatrols.push({
+        id: `mpc_2_${shift.id}`,
+        sequence: 2,
+        requiredTime: shift.mandatoryPatrol2Time,
+        windowBefore: shift.mandatoryPatrol2WindowBefore ?? 15,
+        windowAfter: shift.mandatoryPatrol2WindowAfter ?? 15,
+      });
+    }
+  }
+
+  // Ensure legacy columns reflect first 2 patrols if present
+  const patrol1 = mandatoryPatrols[0];
+  const patrol2 = mandatoryPatrols[1];
+
+  return {
+    ...shift,
+    mandatoryPatrols,
+    mandatoryPatrol1Time: patrol1 ? patrol1.requiredTime : shift.mandatoryPatrol1Time ?? null,
+    mandatoryPatrol1WindowBefore: patrol1 ? patrol1.windowBefore : shift.mandatoryPatrol1WindowBefore ?? 15,
+    mandatoryPatrol1WindowAfter: patrol1 ? patrol1.windowAfter : shift.mandatoryPatrol1WindowAfter ?? 15,
+    mandatoryPatrol2Time: patrol2 ? patrol2.requiredTime : shift.mandatoryPatrol2Time ?? null,
+    mandatoryPatrol2WindowBefore: patrol2 ? patrol2.windowBefore : shift.mandatoryPatrol2WindowBefore ?? 15,
+    mandatoryPatrol2WindowAfter: patrol2 ? patrol2.windowAfter : shift.mandatoryPatrol2WindowAfter ?? 15,
+  };
+}
+
 export class ShiftService {
   async create(clientId: string, dto: CreateShiftDto) {
     if (dto.startTime) {
@@ -28,12 +78,50 @@ export class ShiftService {
     if (dto.endTime) {
       dto.endTime = normalizeTimeInput(dto.endTime) || dto.endTime;
     }
-    if (dto.mandatoryPatrol1Time !== undefined) {
-      dto.mandatoryPatrol1Time = normalizeTimeInput(dto.mandatoryPatrol1Time);
+
+    // Determine normalized mandatory patrols list
+    let patrolsToCreate: Array<{
+      sequence: number;
+      requiredTime: string;
+      windowBefore: number;
+      windowAfter: number;
+    }> = [];
+
+    if (dto.mandatoryPatrols && Array.isArray(dto.mandatoryPatrols) && dto.mandatoryPatrols.length > 0) {
+      patrolsToCreate = dto.mandatoryPatrols.map((p, idx) => ({
+        sequence: p.sequence ?? idx + 1,
+        requiredTime: normalizeTimeInput(p.requiredTime) || p.requiredTime,
+        windowBefore: p.windowBefore ?? 15,
+        windowAfter: p.windowAfter ?? 15,
+      }));
+    } else {
+      if (dto.mandatoryPatrol1Time) {
+        patrolsToCreate.push({
+          sequence: 1,
+          requiredTime: normalizeTimeInput(dto.mandatoryPatrol1Time) || dto.mandatoryPatrol1Time,
+          windowBefore: dto.mandatoryPatrol1WindowBefore ?? 15,
+          windowAfter: dto.mandatoryPatrol1WindowAfter ?? 15,
+        });
+      }
+      if (dto.mandatoryPatrol2Time) {
+        patrolsToCreate.push({
+          sequence: 2,
+          requiredTime: normalizeTimeInput(dto.mandatoryPatrol2Time) || dto.mandatoryPatrol2Time,
+          windowBefore: dto.mandatoryPatrol2WindowBefore ?? 15,
+          windowAfter: dto.mandatoryPatrol2WindowAfter ?? 15,
+        });
+      }
     }
-    if (dto.mandatoryPatrol2Time !== undefined) {
-      dto.mandatoryPatrol2Time = normalizeTimeInput(dto.mandatoryPatrol2Time);
-    }
+
+    // Populate legacy columns for backward compatibility
+    const p1 = patrolsToCreate[0];
+    const p2 = patrolsToCreate[1];
+    const legacyPatrol1Time = p1 ? p1.requiredTime : null;
+    const legacyPatrol1WindowBefore = p1 ? p1.windowBefore : 15;
+    const legacyPatrol1WindowAfter = p1 ? p1.windowAfter : 15;
+    const legacyPatrol2Time = p2 ? p2.requiredTime : null;
+    const legacyPatrol2WindowBefore = p2 ? p2.windowBefore : 15;
+    const legacyPatrol2WindowAfter = p2 ? p2.windowAfter : 15;
 
     const existing = await shiftRepository.findByName(clientId, dto.name);
 
@@ -82,15 +170,52 @@ export class ShiftService {
       existingShiftCode = await shiftRepository.findByShiftCode(clientId, shiftCode);
     }
 
-    return shiftRepository.create({
-      clientId,
-      shiftCode,
-      ...dto,
+    const created = await prisma.$transaction(async (tx) => {
+      const shift = await tx.shift.create({
+        data: {
+          clientId,
+          shiftCode,
+          name: dto.name,
+          startTime: dto.startTime,
+          endTime: dto.endTime,
+          mandatoryPatrol1Time: legacyPatrol1Time,
+          mandatoryPatrol1WindowBefore: legacyPatrol1WindowBefore,
+          mandatoryPatrol1WindowAfter: legacyPatrol1WindowAfter,
+          mandatoryPatrol2Time: legacyPatrol2Time,
+          mandatoryPatrol2WindowBefore: legacyPatrol2WindowBefore,
+          mandatoryPatrol2WindowAfter: legacyPatrol2WindowAfter,
+          description: dto.description,
+        },
+      });
+
+      if (patrolsToCreate.length > 0) {
+        await tx.mandatoryPatrolConfig.createMany({
+          data: patrolsToCreate.map((p, idx) => ({
+            shiftId: shift.id,
+            sequence: idx + 1,
+            requiredTime: p.requiredTime,
+            windowBefore: p.windowBefore,
+            windowAfter: p.windowAfter,
+          })),
+        });
+      }
+
+      return tx.shift.findUnique({
+        where: { id: shift.id },
+        include: {
+          mandatoryPatrolConfigs: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
+      });
     });
+
+    return formatShiftResponse(created);
   }
 
   async list(clientId?: string, isActive?: boolean, siteId?: string) {
-    return shiftRepository.list(clientId, isActive, siteId);
+    const shifts = await shiftRepository.list(clientId, isActive, siteId);
+    return shifts.map((s) => formatShiftResponse(s));
   }
 
   async get(id: string, user?: CurrentUser) {
@@ -110,7 +235,7 @@ export class ShiftService {
       'Access denied. Shift does not belong to your organization.',
     );
 
-    return shift;
+    return formatShiftResponse(shift);
   }
 
   async update(id: string, dto: UpdateShiftDto, user?: CurrentUser) {
@@ -137,12 +262,6 @@ export class ShiftService {
     if (dto.endTime) {
       dto.endTime = normalizeTimeInput(dto.endTime) || dto.endTime;
     }
-    if (dto.mandatoryPatrol1Time !== undefined) {
-      dto.mandatoryPatrol1Time = normalizeTimeInput(dto.mandatoryPatrol1Time);
-    }
-    if (dto.mandatoryPatrol2Time !== undefined) {
-      dto.mandatoryPatrol2Time = normalizeTimeInput(dto.mandatoryPatrol2Time);
-    }
 
     if (dto.startTime && dto.endTime && dto.startTime === dto.endTime) {
       throw new AppError(
@@ -152,7 +271,93 @@ export class ShiftService {
       );
     }
 
-    const updated = await shiftRepository.update(id, dto);
+    let patrolsToSync: Array<{
+      sequence: number;
+      requiredTime: string;
+      windowBefore: number;
+      windowAfter: number;
+    }> | null = null;
+
+    if (dto.mandatoryPatrols !== undefined) {
+      patrolsToSync = dto.mandatoryPatrols.map((p, idx) => ({
+        sequence: p.sequence ?? idx + 1,
+        requiredTime: normalizeTimeInput(p.requiredTime) || p.requiredTime,
+        windowBefore: p.windowBefore ?? 15,
+        windowAfter: p.windowAfter ?? 15,
+      }));
+    } else if (dto.mandatoryPatrol1Time !== undefined || dto.mandatoryPatrol2Time !== undefined) {
+      patrolsToSync = [];
+      const p1Time = dto.mandatoryPatrol1Time !== undefined ? dto.mandatoryPatrol1Time : shift.mandatoryPatrol1Time;
+      const p2Time = dto.mandatoryPatrol2Time !== undefined ? dto.mandatoryPatrol2Time : shift.mandatoryPatrol2Time;
+      if (p1Time) {
+        patrolsToSync.push({
+          sequence: 1,
+          requiredTime: normalizeTimeInput(p1Time) || p1Time,
+          windowBefore: dto.mandatoryPatrol1WindowBefore ?? shift.mandatoryPatrol1WindowBefore ?? 15,
+          windowAfter: dto.mandatoryPatrol1WindowAfter ?? shift.mandatoryPatrol1WindowAfter ?? 15,
+        });
+      }
+      if (p2Time) {
+        patrolsToSync.push({
+          sequence: 2,
+          requiredTime: normalizeTimeInput(p2Time) || p2Time,
+          windowBefore: dto.mandatoryPatrol2WindowBefore ?? shift.mandatoryPatrol2WindowBefore ?? 15,
+          windowAfter: dto.mandatoryPatrol2WindowAfter ?? shift.mandatoryPatrol2WindowAfter ?? 15,
+        });
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const shiftUpdateData: any = {
+        ...(dto.name && { name: dto.name }),
+        ...(dto.startTime && { startTime: dto.startTime }),
+        ...(dto.endTime && { endTime: dto.endTime }),
+        ...(dto.description !== undefined && { description: dto.description }),
+        ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+      };
+
+      if (patrolsToSync !== null) {
+        const p1 = patrolsToSync[0];
+        const p2 = patrolsToSync[1];
+        shiftUpdateData.mandatoryPatrol1Time = p1 ? p1.requiredTime : null;
+        shiftUpdateData.mandatoryPatrol1WindowBefore = p1 ? p1.windowBefore : 15;
+        shiftUpdateData.mandatoryPatrol1WindowAfter = p1 ? p1.windowAfter : 15;
+        shiftUpdateData.mandatoryPatrol2Time = p2 ? p2.requiredTime : null;
+        shiftUpdateData.mandatoryPatrol2WindowBefore = p2 ? p2.windowBefore : 15;
+        shiftUpdateData.mandatoryPatrol2WindowAfter = p2 ? p2.windowAfter : 15;
+
+        // Replace MandatoryPatrolConfig records for this shift
+        await tx.mandatoryPatrolConfig.deleteMany({
+          where: { shiftId: id },
+        });
+
+        if (patrolsToSync.length > 0) {
+          await tx.mandatoryPatrolConfig.createMany({
+            data: patrolsToSync.map((p, idx) => ({
+              shiftId: id,
+              sequence: idx + 1,
+              requiredTime: p.requiredTime,
+              windowBefore: p.windowBefore,
+              windowAfter: p.windowAfter,
+            })),
+          });
+        }
+      }
+
+      await tx.shift.update({
+        where: { id },
+        data: shiftUpdateData,
+      });
+
+      return tx.shift.findUnique({
+        where: { id },
+        include: {
+          mandatoryPatrolConfigs: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
+      });
+    });
 
     // Sync mandatory patrol instances for active assignments of this shift
     try {
@@ -175,7 +380,7 @@ export class ShiftService {
       logger.warn(`Failed to auto-resync mandatory patrols after shift update: ${err.message}`);
     }
 
-    return updated;
+    return formatShiftResponse(updated);
   }
 
   async activate(id: string, user?: CurrentUser) {
