@@ -5,27 +5,27 @@ import { AppError } from '../../common/errors/AppError';
 import { ErrorCodes } from '../../common/errors/ErrorCodes';
 import { HttpStatus } from '../../common/errors/HttpStatus';
 import {
-  formatPatrolDateTime,
-  formatPatrolDuration,
-  resolveCheckpointTiming,
-} from '../../common/utils/date-formatter.util';
-import {
-  isCheckpointEligibleForSession,
-  filterEligibleCheckpointsForSession,
   calculateSessionCheckpointMetrics,
+  filterEligibleCheckpointsForSession,
+  isCheckpointEligibleForSession,
 } from '../../common/utils/checkpoint-eligibility.util';
 import {
   buildCheckpointTimeline,
   getReportOfficerInfo,
 } from '../../common/utils/checkpoint-timeline.util';
+import {
+  formatPatrolDateTime,
+  formatPatrolDuration,
+  resolveCheckpointTiming,
+} from '../../common/utils/date-formatter.util';
 import { formatEmiratesId } from '../../common/utils/emirates-id.util';
 import {
-  isSystemSyncRemark,
   cleanSystemRemark,
+  isSystemSyncRemark,
 } from '../../common/utils/observation-metadata.util';
-import { formatRoleLabel } from './summary-report.service';
 import { reportRepository } from './report.repository';
 import { ReportQueryDto } from './report.types';
+import { formatRoleLabel } from './summary-report.service';
 
 // ─── Image Resolver Helper ───────────────────────────────────────────────────
 export function resolveImageUrl(url: string | null | undefined): string {
@@ -43,7 +43,9 @@ export function resolveImageUrl(url: string | null | undefined): string {
   if (trimmed.startsWith('UklGR')) return `data:image/webp;base64,${trimmed}`;
 
   // If relative path, try reading from disk directly to convert to data URI for Puppeteer
-  const cleanPath = trimmed.replace(/^https?:\/\/[^\/]+/, '').replace(/^\/+/, '');
+  const cleanPath = trimmed
+    .replace(/^https?:\/\/[^\/]+/, '')
+    .replace(/^\/+/, '');
   const rawSubPath = cleanPath.replace(/^uploads\//, '');
   const possibleLocalPaths = [
     path.join(process.cwd(), cleanPath),
@@ -53,16 +55,28 @@ export function resolveImageUrl(url: string | null | undefined): string {
     path.join(__dirname, '../../../uploads', rawSubPath),
     path.join(process.cwd(), 'public', cleanPath),
     path.join(process.cwd(), 'web', 'public', cleanPath),
-    path.join('/Users/zinfogcodelabs/Documents/Projects/hello-security/uploads', rawSubPath),
-    path.join('/Users/zinfogcodelabs/Documents/Projects/hello-security/api/uploads', rawSubPath),
+    path.join(
+      '/Users/zinfogcodelabs/Documents/Projects/hello-security/uploads',
+      rawSubPath,
+    ),
+    path.join(
+      '/Users/zinfogcodelabs/Documents/Projects/hello-security/api/uploads',
+      rawSubPath,
+    ),
   ];
 
   for (const localPath of possibleLocalPaths) {
     if (fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
       try {
         const fileBuf = fs.readFileSync(localPath);
-        const ext = path.extname(localPath).toLowerCase().replace('.', '') || 'jpeg';
-        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        const ext =
+          path.extname(localPath).toLowerCase().replace('.', '') || 'jpeg';
+        const mime =
+          ext === 'png'
+            ? 'image/png'
+            : ext === 'webp'
+              ? 'image/webp'
+              : 'image/jpeg';
         return `data:${mime};base64,${fileBuf.toString('base64')}`;
       } catch (e) {
         // ignore read error
@@ -75,7 +89,13 @@ export function resolveImageUrl(url: string | null | undefined): string {
   }
 
   const defaultApi = 'https://orbit.helloentry.com/api/v1';
-  const baseUrl = (process.env.PUBLIC_API_URL || process.env.API_URL || defaultApi).replace(/\/+api\/v1\/?$/, '').replace(/\/+$/, '');
+  const baseUrl = (
+    process.env.PUBLIC_API_URL ||
+    process.env.API_URL ||
+    defaultApi
+  )
+    .replace(/\/+api\/v1\/?$/, '')
+    .replace(/\/+$/, '');
   return `${baseUrl}/${cleanPath}`;
 }
 
@@ -91,7 +111,10 @@ export function deduplicateImages(images: any[]): string[] {
     if (!trimmed) continue;
 
     // Deduplicate by normalized path / identity
-    const key = trimmed.replace(/^https?:\/\/[^\/]+/, '').replace(/^data:image\/[^;]+;base64,/, '').slice(0, 100);
+    const key = trimmed
+      .replace(/^https?:\/\/[^\/]+/, '')
+      .replace(/^data:image\/[^;]+;base64,/, '')
+      .slice(0, 100);
     if (!seen.has(key)) {
       seen.add(key);
       result.push(trimmed);
@@ -155,12 +178,18 @@ export class ReportService {
     return reportRepository.getAnalytics(clientId, query);
   }
 
-  async getInspectionReports(clientId: string | undefined, query: ReportQueryDto) {
+  async getInspectionReports(
+    clientId: string | undefined,
+    query: ReportQueryDto,
+  ) {
     return reportRepository.findInspectionReports(clientId, query);
   }
 
   async getSingleInspectionReport(id: string, clientId?: string) {
-    const session = await reportRepository.findSingleInspectionReport(id, clientId);
+    const session = await reportRepository.findSingleInspectionReport(
+      id,
+      clientId,
+    );
     if (!session) {
       throw new AppError(
         HttpStatus.NOT_FOUND,
@@ -171,8 +200,14 @@ export class ReportService {
     return session;
   }
 
-  async getPatrolMissedCheckpoints(patrolSessionId: string, clientId?: string | string[]) {
-    const session = await reportRepository.findSingleInspectionReport(patrolSessionId, clientId);
+  async getPatrolMissedCheckpoints(
+    patrolSessionId: string,
+    clientId?: string | string[],
+  ) {
+    const session = await reportRepository.findSingleInspectionReport(
+      patrolSessionId,
+      clientId,
+    );
     if (!session) {
       throw new AppError(
         HttpStatus.NOT_FOUND,
@@ -183,8 +218,15 @@ export class ReportService {
 
     const metrics = calculateSessionCheckpointMetrics(session);
     const { guardName, officerRole } = getReportOfficerInfo(session);
-    const rawTimeline = buildCheckpointTimeline(session, guardName, officerRole);
-    const eligibleTimeline = filterEligibleCheckpointsForSession(rawTimeline, session);
+    const rawTimeline = buildCheckpointTimeline(
+      session,
+      guardName,
+      officerRole,
+    );
+    const eligibleTimeline = filterEligibleCheckpointsForSession(
+      rawTimeline,
+      session,
+    );
 
     const totalCheckpoints = metrics.totalCheckpoints;
     const scannedCheckpoints = metrics.scannedCheckpoints;
@@ -193,22 +235,28 @@ export class ReportService {
     const missedSet = new Set(metrics.missedGateIds);
     const missedItems = eligibleTimeline.filter((item: any) => {
       const gid = item.gate?.id || item.gateId;
-      return missedSet.has(gid) || (!item.scanned && metrics.missedCheckpoints > 0);
+      return (
+        missedSet.has(gid) || (!item.scanned && metrics.missedCheckpoints > 0)
+      );
     });
 
     const emp = session.assignment?.employee || session.managerUser?.employee;
     const employeeName = emp
       ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim()
       : guardName;
-    const employeeCode = emp?.employeeNumber || (session.managerUserId ? 'MGR' : '—');
+    const employeeCode =
+      emp?.employeeNumber || (session.managerUserId ? 'MGR' : '—');
     const employeeRole = emp
       ? formatRoleLabel(emp.role, (emp as any).designation)
-      : (session.managerUserId ? 'Community Manager' : 'Security Guard');
+      : session.managerUserId
+        ? 'Community Manager'
+        : 'Security Guard';
     const rawEid = emp?.emiratesId || (session as any).emiratesId;
     const emiratesId = formatEmiratesId(rawEid);
 
     const siteName = session.assignment?.site?.name || 'N/A';
-    const routeName = session.assignment?.patrolRoute?.name || 'Manager Inspection';
+    const routeName =
+      session.assignment?.patrolRoute?.name || 'Manager Inspection';
 
     const missedGates = missedItems.map((item: any, idx: number) => {
       const gate = item.gate || {};
@@ -287,49 +335,71 @@ export class ReportService {
         (session.managerUser as any)?.employee?.emiratesId ||
         (session as any).emiratesId;
       const emiratesIdDisplay = formatEmiratesId(rawEid);
-      const cpSites = Array.from(new Set((session.checkpoints || []).map((cp: any) => cp.gate?.site?.name).filter(Boolean)));
+      const cpSites = Array.from(
+        new Set(
+          (session.checkpoints || [])
+            .map((cp: any) => cp.gate?.site?.name)
+            .filter(Boolean),
+        ),
+      );
       const siteName = isManager
-        ? (cpSites.length > 1 ? `${cpSites.length} Sites (${cpSites.join(', ')})` : (cpSites[0] || 'N/A'))
-        : (session.assignment?.site?.name || 'N/A');
-      const routeName = isManager ? 'Manager Inspection' : (session.assignment?.patrolRoute?.name || 'Direct Checkpoints');
+        ? cpSites.length > 1
+          ? `${cpSites.length} Sites (${cpSites.join(', ')})`
+          : cpSites[0] || 'N/A'
+        : session.assignment?.site?.name || 'N/A';
+      const routeName = isManager
+        ? 'Manager Inspection'
+        : session.assignment?.patrolRoute?.name || 'Direct Checkpoints';
       const isDirect =
         (session.assignment as any)?.assignmentType === 'DIRECT_CHECKPOINTS' ||
-        (!session.assignment?.patrolRoute && (session.assignment?.assignmentGates?.length || 0) > 0);
+        (!session.assignment?.patrolRoute &&
+          (session.assignment?.assignmentGates?.length || 0) > 0);
 
-      const scannedGateIds = (session.checkpoints || []).map((cp: any) => cp.gateId).filter(Boolean);
+      const scannedGateIds = (session.checkpoints || [])
+        .map((cp: any) => cp.gateId)
+        .filter(Boolean);
 
       const expectedGateIds: string[] = isManager
         ? Array.from(new Set(scannedGateIds))
         : isDirect
-        ? (session.assignment?.assignmentGates || [])
-            .filter((ag: any) =>
-              isCheckpointEligibleForSession({
-                gate: ag.gate,
-                session,
-                isScanned: scannedGateIds.includes(ag.gateId || ag.gate?.id),
-              }),
-            )
-            .map((ag: any) => ag.gateId || ag.gate?.id)
-            .filter(Boolean)
-        : (session.assignment?.patrolRoute?.routeGates || [])
-            .filter((rg: any) =>
-              isCheckpointEligibleForSession({
-                gate: rg.gate,
-                session,
-                isScanned: scannedGateIds.includes(rg.gateId || rg.gate?.id),
-              }),
-            )
-            .map((rg: any) => rg.gateId || rg.gate?.id)
-            .filter(Boolean);
+          ? (session.assignment?.assignmentGates || [])
+              .filter((ag: any) =>
+                isCheckpointEligibleForSession({
+                  gate: ag.gate,
+                  session,
+                  isScanned: scannedGateIds.includes(ag.gateId || ag.gate?.id),
+                }),
+              )
+              .map((ag: any) => ag.gateId || ag.gate?.id)
+              .filter(Boolean)
+          : (session.assignment?.patrolRoute?.routeGates || [])
+              .filter((rg: any) =>
+                isCheckpointEligibleForSession({
+                  gate: rg.gate,
+                  session,
+                  isScanned: scannedGateIds.includes(rg.gateId || rg.gate?.id),
+                }),
+              )
+              .map((rg: any) => rg.gateId || rg.gate?.id)
+              .filter(Boolean);
 
       const expectedGatesSet = new Set(expectedGateIds);
       const totalGates = expectedGatesSet.size;
 
-      const scannedAssignedCount = new Set(scannedGateIds.filter((id) => expectedGatesSet.has(id))).size;
+      const scannedAssignedCount = new Set(
+        scannedGateIds.filter((id) => expectedGatesSet.has(id)),
+      ).size;
 
-      const scannedCount = isManager ? (session.checkpoints?.length ? totalGates : 0) : scannedAssignedCount;
-      const compliance = totalGates > 0 ? Math.round((scannedCount / totalGates) * 100) : 0;
-      const durationMins = session.totalDuration ? Math.round(session.totalDuration / 60) : 0;
+      const scannedCount = isManager
+        ? session.checkpoints?.length
+          ? totalGates
+          : 0
+        : scannedAssignedCount;
+      const compliance =
+        totalGates > 0 ? Math.round((scannedCount / totalGates) * 100) : 0;
+      const durationMins = session.totalDuration
+        ? Math.round(session.totalDuration / 60)
+        : 0;
       const incidentCount = session.incidents?.length || 0;
 
       return [
@@ -360,25 +430,34 @@ export class ReportService {
     const mgrEmp = report.managerUser?.employee;
 
     const guardName = emp
-      ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.name || emp.email || '—'
+      ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() ||
+        emp.name ||
+        emp.email ||
+        '—'
       : mgrEmp
-      ? `${mgrEmp.firstName || ''} ${mgrEmp.lastName || ''}`.trim() || '—'
-      : report.managerUser?.email || (report.user ? `${report.user.firstName || ''} ${report.user.lastName || ''}`.trim() || report.user.name : '') || (report.officerName && report.officerName !== 'Inspector' ? report.officerName : '—');
+        ? `${mgrEmp.firstName || ''} ${mgrEmp.lastName || ''}`.trim() || '—'
+        : report.managerUser?.email ||
+          (report.user
+            ? `${report.user.firstName || ''} ${report.user.lastName || ''}`.trim() ||
+              report.user.name
+            : '') ||
+          (report.officerName && report.officerName !== 'Inspector'
+            ? report.officerName
+            : '—');
 
     const officerRole = isManagerSession
       ? 'MANAGER'
-      : (emp?.role || report.employeeRole || 'SECURITY');
+      : emp?.role || report.employeeRole || 'SECURITY';
 
-    const rawTimeline = buildCheckpointTimeline(
-      report,
-      guardName,
-      officerRole,
-    );
+    const rawTimeline = buildCheckpointTimeline(report, guardName, officerRole);
     // Authoritatively filter to eligible checkpoints:
     // - Checkpoints scanned in this session are always preserved (historical evidence)
     // - Checkpoints active during this patrol session are included
     // - Checkpoints deactivated prior to the session (and not scanned) are excluded
-    const checkpointsTimeline = filterEligibleCheckpointsForSession(rawTimeline, report);
+    const checkpointsTimeline = filterEligibleCheckpointsForSession(
+      rawTimeline,
+      report,
+    );
     const snags = report.snags || [];
     const totalGates = checkpointsTimeline.length;
     const scannedCount = checkpointsTimeline.filter((c) => c.scanned).length;
@@ -407,24 +486,38 @@ export class ReportService {
     const taskCompliancePct =
       allTasksTotal > 0 ? Math.round((allTasksYes / allTasksTotal) * 100) : 0;
     const completedTasksCount = allTasksCompleted;
-    const notCompletedTasksCount = Math.max(allTasksTotal - completedTasksCount, 0);
+    const notCompletedTasksCount = Math.max(
+      allTasksTotal - completedTasksCount,
+      0,
+    );
 
     const employeeId = isManagerSession
-      ? (report.managerUser?.employee?.employeeNumber || 'MGR')
-      : (report.assignment?.employee?.employeeNumber || emp?.employeeNumber || report.employeeCode || '—');
+      ? report.managerUser?.employee?.employeeNumber || 'MGR'
+      : report.assignment?.employee?.employeeNumber ||
+        emp?.employeeNumber ||
+        report.employeeCode ||
+        '—';
 
     const rawEmiratesId =
       emp?.emiratesId || mgrEmp?.emiratesId || report.emiratesId;
     const emiratesIdDisplay = formatEmiratesId(rawEmiratesId);
 
-    const cpSites = Array.from(new Set((report.checkpoints || []).map((cp: any) => cp.gate?.site?.name).filter(Boolean)));
+    const cpSites = Array.from(
+      new Set(
+        (report.checkpoints || [])
+          .map((cp: any) => cp.gate?.site?.name)
+          .filter(Boolean),
+      ),
+    );
     const siteName = isManagerSession
-      ? (cpSites.length > 1 ? `${cpSites.length} Sites (${cpSites.join(', ')})` : (cpSites[0] || 'Manager Inspection'))
-      : (report.assignment?.site?.name || '—');
+      ? cpSites.length > 1
+        ? `${cpSites.length} Sites (${cpSites.join(', ')})`
+        : cpSites[0] || 'Manager Inspection'
+      : report.assignment?.site?.name || '—';
 
     const routeName = isManagerSession
       ? 'Manager Inspection'
-      : (report.assignment?.patrolRoute?.name || 'Direct Checkpoints');
+      : report.assignment?.patrolRoute?.name || 'Direct Checkpoints';
 
     const shift = report.assignment?.shift || report.shift;
     const shiftInfo = shift
@@ -449,7 +542,8 @@ export class ReportService {
 
     const generatedAt = new Date().toLocaleString();
     const verificationStatus = getVerificationStatus(report);
-    const verificationPillClass = getVerificationStatusPillClass(verificationStatus);
+    const verificationPillClass =
+      getVerificationStatusPillClass(verificationStatus);
 
     return `<!DOCTYPE html>
 <html>
@@ -950,9 +1044,6 @@ export class ReportService {
           <!-- Header bar -->
           <div class="rpt-cp-header">
             <div class="rpt-cp-header-left">
-              <span class="rpt-seq-pill ${item.scanned ? 'scanned' : 'pending'}">
-                Seq #${item.sequence} — ${item.scanned ? 'SCANNED' : 'PENDING'}
-              </span>
               <span class="rpt-cp-name">
                 ${item.gate?.name || 'Checkpoint'} (${item.gate?.gateCode || '—'})
               </span>
@@ -976,7 +1067,7 @@ export class ReportService {
           <div class="rpt-task-summary-bar">
             <span>Task Verification Checklist</span>
             <span>
-              Completed: ${taskCompleted} / ${taskTotal} | YES: ${taskYes} | NO: ${taskNo} | Compliance: ${taskCompliance}%
+              Completed: ${taskCompleted} / ${taskTotal} | Compliance: ${taskCompliance}%
             </span>
           </div>
 
@@ -1005,8 +1096,8 @@ export class ReportService {
                       t.answer === 'YES'
                         ? `<span class="rpt-result-pill yes">All in Order</span>`
                         : t.answer === 'NO'
-                        ? `<span class="rpt-result-pill no">Not in Order</span>`
-                        : `<span class="rpt-result-pill unanswered">UNANSWERED</span>`
+                          ? `<span class="rpt-result-pill no">Not in Order</span>`
+                          : `<span class="rpt-result-pill unanswered">UNANSWERED</span>`
                     }
                   </div>
                 </div>
@@ -1034,7 +1125,10 @@ export class ReportService {
                   <div class="rpt-task-evidence-head">EVIDENCE:</div>
                   <div class="rpt-task-evidence-imgs">
                     ${uniqueEvidences
-                      .map((imgUrl: string) => `<img src="${resolveImageUrl(imgUrl)}" alt="Evidence" class="rpt-evidence-img" />`)
+                      .map(
+                        (imgUrl: string) =>
+                          `<img src="${resolveImageUrl(imgUrl)}" alt="Evidence" class="rpt-evidence-img" />`,
+                      )
                       .join('')}
                   </div>
                 </div>`
@@ -1043,7 +1137,6 @@ export class ReportService {
 
                 <div class="rpt-task-meta">
                   ${t.answeredAt ? `<span>Recorded: ${fmtDateTime(t.answeredAt)}</span>` : ''}
-                  <span>Voice Note: None</span>
                 </div>
               </div>
             `;
@@ -1070,37 +1163,59 @@ export class ReportService {
               ? `${snag.employee.firstName} ${snag.employee.lastName || ''}`.trim()
               : 'Employee';
             const reporterEmpId = snag.employee?.employeeNumber || '—';
-            const beforeImages = deduplicateImages(Array.isArray(snag.images) ? snag.images : []);
+            const beforeImages = deduplicateImages(
+              Array.isArray(snag.images) ? snag.images : [],
+            );
 
-            const latestAssignment = Array.isArray(snag.assignments) && snag.assignments.length > 0 ? snag.assignments[0] : null;
+            const latestAssignment =
+              Array.isArray(snag.assignments) && snag.assignments.length > 0
+                ? snag.assignments[0]
+                : null;
             const assignedTechName = latestAssignment?.assignedTo?.employee
               ? `${latestAssignment.assignedTo.employee.firstName} ${latestAssignment.assignedTo.employee.lastName || ''}`.trim()
               : latestAssignment?.assignedTo?.email || null;
-            const assignedTechEmpId = latestAssignment?.assignedTo?.employee?.employeeNumber || '—';
-            const assignedTechRole = getRoleLabel(latestAssignment?.assignedTo?.role || latestAssignment?.assignedTo?.employee?.role || 'TECHNICIAN');
+            const assignedTechEmpId =
+              latestAssignment?.assignedTo?.employee?.employeeNumber || '—';
+            const assignedTechRole = getRoleLabel(
+              latestAssignment?.assignedTo?.role ||
+                latestAssignment?.assignedTo?.employee?.role ||
+                'TECHNICIAN',
+            );
             const assignedByAdmin = latestAssignment?.assignedBy?.employee
               ? `${latestAssignment.assignedBy.employee.firstName} ${latestAssignment.assignedBy.employee.lastName || ''}`.trim()
               : 'Admin';
-            const assignedAtTime = latestAssignment?.createdAt ? fmtDateTime(latestAssignment.createdAt) : null;
+            const assignedAtTime = latestAssignment?.createdAt
+              ? fmtDateTime(latestAssignment.createdAt)
+              : null;
 
             const completionEntry = Array.isArray(snag.history)
-              ? snag.history.find((h: any) => h.action === 'RESOLVED' || h.newState === 'RESOLVED')
+              ? snag.history.find(
+                  (h: any) =>
+                    h.action === 'RESOLVED' || h.newState === 'RESOLVED',
+                )
               : null;
             const techUser = completionEntry?.user;
             const completedTechName = techUser?.employee
               ? `${techUser.employee.firstName} ${techUser.employee.lastName || ''}`.trim()
               : techUser?.email || assignedTechName;
-            const completedTechEmpId = techUser?.employee?.employeeNumber || assignedTechEmpId;
+            const completedTechEmpId =
+              techUser?.employee?.employeeNumber || assignedTechEmpId;
 
             const repairResult =
               snag.status === 'RESOLVED' || snag.status === 'CLOSED'
                 ? 'PASS'
                 : snag.status === 'REJECTED'
-                ? 'FAIL'
-                : 'PENDING';
+                  ? 'FAIL'
+                  : 'PENDING';
 
-            const techRemarks = completionEntry?.notes || (snag.status === 'RESOLVED' ? 'Technician completed repair job and verified checkpoint QR.' : null);
-            const afterImages = deduplicateImages(completionEntry?.images || []);
+            const techRemarks =
+              completionEntry?.notes ||
+              (snag.status === 'RESOLVED'
+                ? 'Technician completed repair job and verified checkpoint QR.'
+                : null);
+            const afterImages = deduplicateImages(
+              completionEntry?.images || [],
+            );
 
             return `
             <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; background: #ffffff; break-inside: avoid; page-break-inside: avoid;">
@@ -1286,14 +1401,21 @@ export class ReportService {
   }
 
   async getPatrolPdf(patrolSessionId: string, clientId?: string) {
-    const session = await this.getSingleInspectionReport(patrolSessionId, clientId);
+    const session = await this.getSingleInspectionReport(
+      patrolSessionId,
+      clientId,
+    );
     const html = this.buildPatrolReportHtml(session);
 
     const executablePath = findChromeExecutable();
     const browser = await puppeteer.launch({
       headless: true,
       ...(executablePath ? { executablePath } : {}),
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+      ],
     });
 
     try {
