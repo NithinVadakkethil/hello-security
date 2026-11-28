@@ -12,7 +12,13 @@ export class MandatoryPatrolService {
     const assignment = await prisma.guardAssignment.findUnique({
       where: { id: assignmentId },
       include: {
-        shift: true,
+        shift: {
+          include: {
+            mandatoryPatrolConfigs: {
+              orderBy: { sequence: 'asc' },
+            },
+          },
+        },
         employee: true,
         site: true,
       },
@@ -22,110 +28,92 @@ export class MandatoryPatrolService {
       return [];
     }
 
-    const { shift, employeeId, clientId } = assignment;
+    const { shift, employeeId, clientId, site } = assignment;
+    const timeZone = (site as any)?.timeZone || DEFAULT_TIMEZONE;
     const dateOnly = new Date(Date.UTC(shiftDate.getUTCFullYear(), shiftDate.getUTCMonth(), shiftDate.getUTCDate()));
 
-    const instances: any[] = [];
+    let configs: Array<{
+      id?: string;
+      sequence: number;
+      requiredTime: string;
+      windowBefore: number;
+      windowAfter: number;
+    }> = [];
 
-    // Mandatory Patrol 1
-    if (shift.mandatoryPatrol1Time) {
-      const window1 = calculateMandatoryWindow(
-        shift.startTime,
-        shift.endTime,
-        dateOnly,
-        shift.mandatoryPatrol1Time,
-        shift.mandatoryPatrol1WindowBefore || 15,
-        shift.mandatoryPatrol1WindowAfter || 15,
-      );
-
-      const existing1 = await prisma.mandatoryPatrolInstance.findUnique({
-        where: {
-          assignmentId_shiftDate_sequence: {
-            assignmentId,
-            shiftDate: dateOnly,
-            sequence: 1,
-          },
-        },
-      });
-
-      const now = new Date();
-      const nextStatus1 =
-        existing1?.status === 'COMPLETED'
-          ? 'COMPLETED'
-          : now < window1.windowStart
-          ? 'UPCOMING'
-          : now <= window1.windowEnd
-          ? 'DUE'
-          : 'MISSED';
-
-      const inst1 = await prisma.mandatoryPatrolInstance.upsert({
-        where: {
-          assignmentId_shiftDate_sequence: {
-            assignmentId,
-            shiftDate: dateOnly,
-            sequence: 1,
-          },
-        },
-        create: {
-          clientId,
-          assignmentId,
-          employeeId,
-          shiftId: shift.id,
-          shiftDate: dateOnly,
+    if (shift.mandatoryPatrolConfigs && shift.mandatoryPatrolConfigs.length > 0) {
+      configs = shift.mandatoryPatrolConfigs.map((c: any) => ({
+        id: c.id,
+        sequence: c.sequence,
+        requiredTime: c.requiredTime,
+        windowBefore: c.windowBefore ?? 15,
+        windowAfter: c.windowAfter ?? 15,
+      }));
+    } else {
+      // Fallback for legacy shifts where configs relation is not yet populated
+      if (shift.mandatoryPatrol1Time) {
+        configs.push({
+          id: `mpc_1_${shift.id}`,
           sequence: 1,
-          scheduledAt: window1.scheduledAt,
-          windowStart: window1.windowStart,
-          windowEnd: window1.windowEnd,
-          status: nextStatus1,
-        },
-        update: {
-          scheduledAt: window1.scheduledAt,
-          windowStart: window1.windowStart,
-          windowEnd: window1.windowEnd,
-          status: nextStatus1,
-        },
-      });
-
-      instances.push(inst1);
+          requiredTime: shift.mandatoryPatrol1Time,
+          windowBefore: shift.mandatoryPatrol1WindowBefore || 15,
+          windowAfter: shift.mandatoryPatrol1WindowAfter || 15,
+        });
+      }
+      if (shift.mandatoryPatrol2Time) {
+        configs.push({
+          id: `mpc_2_${shift.id}`,
+          sequence: 2,
+          requiredTime: shift.mandatoryPatrol2Time,
+          windowBefore: shift.mandatoryPatrol2WindowBefore || 15,
+          windowAfter: shift.mandatoryPatrol2WindowAfter || 15,
+        });
+      }
     }
 
-    // Mandatory Patrol 2
-    if (shift.mandatoryPatrol2Time) {
-      const window2 = calculateMandatoryWindow(
+    const instances: any[] = [];
+    const configuredSequences = new Set<number>();
+    const now = new Date();
+
+    for (const config of configs) {
+      configuredSequences.add(config.sequence);
+
+      const window = calculateMandatoryWindow(
         shift.startTime,
         shift.endTime,
         dateOnly,
-        shift.mandatoryPatrol2Time,
-        shift.mandatoryPatrol2WindowBefore || 15,
-        shift.mandatoryPatrol2WindowAfter || 15,
+        config.requiredTime,
+        config.windowBefore,
+        config.windowAfter,
+        timeZone,
       );
 
-      const existing2 = await prisma.mandatoryPatrolInstance.findUnique({
+      if (!window) continue;
+
+      const existing = await prisma.mandatoryPatrolInstance.findUnique({
         where: {
           assignmentId_shiftDate_sequence: {
             assignmentId,
             shiftDate: dateOnly,
-            sequence: 2,
+            sequence: config.sequence,
           },
         },
       });
 
-      const now = new Date();
-      const nextStatus2 =
-        existing2?.status === 'COMPLETED'
+      const nextStatus =
+        existing?.status === 'COMPLETED'
           ? 'COMPLETED'
-          : now < window2.windowStart
+          : now < window.windowStart
           ? 'UPCOMING'
-          : now <= window2.windowEnd
+          : now <= window.windowEnd
           ? 'DUE'
           : 'MISSED';
 
-      const inst2 = await prisma.mandatoryPatrolInstance.upsert({
+      const inst = await prisma.mandatoryPatrolInstance.upsert({
         where: {
           assignmentId_shiftDate_sequence: {
             assignmentId,
             shiftDate: dateOnly,
-            sequence: 2,
+            sequence: config.sequence,
           },
         },
         create: {
@@ -134,21 +122,39 @@ export class MandatoryPatrolService {
           employeeId,
           shiftId: shift.id,
           shiftDate: dateOnly,
-          sequence: 2,
-          scheduledAt: window2.scheduledAt,
-          windowStart: window2.windowStart,
-          windowEnd: window2.windowEnd,
-          status: nextStatus2,
+          sequence: config.sequence,
+          configId: config.id,
+          scheduledAt: window.scheduledAt,
+          windowStart: window.windowStart,
+          windowEnd: window.windowEnd,
+          status: nextStatus,
         },
         update: {
-          scheduledAt: window2.scheduledAt,
-          windowStart: window2.windowStart,
-          windowEnd: window2.windowEnd,
-          status: nextStatus2,
+          scheduledAt: window.scheduledAt,
+          windowStart: window.windowStart,
+          windowEnd: window.windowEnd,
+          configId: config.id,
+          status: nextStatus,
         },
       });
 
-      instances.push(inst2);
+      instances.push(inst);
+    }
+
+    // Clean up any uncompleted future instances if shift was modified to have fewer patrols than previously configured
+    const obsoleteInstances =
+      (await prisma.mandatoryPatrolInstance.findMany({
+        where: {
+          assignmentId,
+          shiftDate: dateOnly,
+          sequence: { notIn: Array.from(configuredSequences) },
+          status: { in: ['UPCOMING', 'DUE'] },
+        },
+      })) || [];
+    if (obsoleteInstances.length > 0 && typeof prisma.mandatoryPatrolInstance.deleteMany === 'function') {
+      await prisma.mandatoryPatrolInstance.deleteMany({
+        where: { id: { in: obsoleteInstances.map((o) => o.id) } },
+      });
     }
 
     return instances;
@@ -164,15 +170,17 @@ export class MandatoryPatrolService {
     // 1. Sync instances for all active assignments today (accounting for overnight shift date)
     const activeAssignments = await prisma.guardAssignment.findMany({
       where: { isActive: true },
-      include: { shift: true },
+      include: { shift: true, site: true },
     });
 
     for (const assignment of activeAssignments) {
       try {
+        const timeZone = (assignment.site as any)?.timeZone || DEFAULT_TIMEZONE;
         const effectiveShiftDate = getEffectiveShiftDate(
           assignment.shift?.startTime,
           assignment.shift?.endTime,
           now,
+          timeZone,
         );
         await this.syncMandatoryPatrolInstancesForAssignment(assignment.id, effectiveShiftDate);
       } catch (err: any) {
@@ -201,7 +209,8 @@ export class MandatoryPatrolService {
       const siteName = inst.assignment?.site?.name || 'Assigned Site';
       const shiftName = inst.assignment?.shift?.name || 'Shift';
 
-      const formatTime = (d: Date) => formatPatrolTime(d, DEFAULT_TIMEZONE, false);
+      const siteTimeZone = (inst.assignment?.site as any)?.timeZone || DEFAULT_TIMEZONE;
+      const formatTime = (d: Date) => formatPatrolTime(d, siteTimeZone, false);
 
       // Check transition to UPCOMING (if shift was updated or scheduled in the future)
       if (now < inst.windowStart && inst.status !== 'UPCOMING') {
@@ -361,10 +370,12 @@ export class MandatoryPatrolService {
     }
 
     const now = new Date();
+    const timeZone = (assignment.site as any)?.timeZone || DEFAULT_TIMEZONE;
     const effectiveShiftDate = getEffectiveShiftDate(
       assignment.shift?.startTime,
       assignment.shift?.endTime,
       now,
+      timeZone,
     );
 
     // Sync to ensure instances exist for effective shift date
@@ -396,6 +407,7 @@ export class MandatoryPatrolService {
       return {
         id: inst.id,
         sequence: inst.sequence,
+        configId: inst.configId,
         scheduledAt: inst.scheduledAt,
         windowStart: inst.windowStart,
         windowEnd: inst.windowEnd,
@@ -422,14 +434,16 @@ export class MandatoryPatrolService {
   async getAssignmentMandatoryPatrols(assignmentId: string) {
     const assignment = await prisma.guardAssignment.findUnique({
       where: { id: assignmentId },
-      include: { shift: true },
+      include: { shift: true, site: true },
     });
 
     if (assignment) {
+      const timeZone = (assignment.site as any)?.timeZone || DEFAULT_TIMEZONE;
       const effectiveShiftDate = getEffectiveShiftDate(
         assignment.shift?.startTime,
         assignment.shift?.endTime,
         new Date(),
+        timeZone,
       );
       await this.syncMandatoryPatrolInstancesForAssignment(assignmentId, effectiveShiftDate);
     }

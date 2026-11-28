@@ -1,6 +1,6 @@
 {
   "name": "HelloOrbit",
-  "version": "0.0.1",
+  "version": "1.0.2",
   "private": true,
   "scripts": {
     "android": "react-native run-android && adb reverse tcp:3001 tcp:3001",
@@ -49,6 +49,7 @@
     "@react-native/codegen": "^0.86.0",
     "@react-native/eslint-config": "0.86.0",
     "@react-native/gradle-plugin": "^0.86.0",
+    "@react-native/jest-preset": "0.86.0",
     "@react-native/metro-config": "0.86.0",
     "@react-native/typescript-config": "0.86.0",
     "@types/jest": "^29.5.13",

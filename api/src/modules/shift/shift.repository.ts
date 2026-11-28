@@ -12,6 +12,11 @@ export class ShiftRepository {
       where: {
         id,
       },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
+      },
     });
   }
 
@@ -21,6 +26,11 @@ export class ShiftRepository {
         clientId,
         shiftCode,
       },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
+      },
     });
   }
 
@@ -29,6 +39,11 @@ export class ShiftRepository {
       where: {
         clientId,
         name,
+      },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
       },
     });
   }
@@ -64,11 +79,37 @@ export class ShiftRepository {
     });
   }
 
-  list(clientId: string, isActive?: boolean) {
+  async list(clientId?: string, isActive?: boolean, siteId?: string) {
+    if (siteId && clientId) {
+      const siteShifts = await prisma.shift.findMany({
+        where: {
+          clientId,
+          ...(isActive !== undefined && { isActive }),
+          assignments: { some: { siteId, isActive: true } },
+        },
+        include: {
+          mandatoryPatrolConfigs: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
+        orderBy: {
+          createdAt: 'desc',
+        },
+      });
+      if (siteShifts.length > 0) {
+        return siteShifts;
+      }
+    }
+
     return prisma.shift.findMany({
       where: {
-        clientId,
+        ...(clientId ? { clientId } : {}),
         ...(isActive !== undefined && { isActive }),
+      },
+      include: {
+        mandatoryPatrolConfigs: {
+          orderBy: { sequence: 'asc' },
+        },
       },
       orderBy: {
         createdAt: 'desc',
