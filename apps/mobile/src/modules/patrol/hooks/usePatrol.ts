@@ -2,8 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { patrolApi } from '../api/patrol.api';
 import { usePatrolStore } from '../store/patrol-store';
 import { useOfflineStore } from '../../../app/store/offline-store';
+import { useAuthStore } from '../../../app/store/auth-store';
 import { useActiveAssignments } from '../../assignment/hooks/useAssignment';
 import { PatrolSession } from '../../dashboard/types';
+import {
+  loadBestOfflineMandatorySchedule,
+  reconcileScheduleWithOfflineQueue,
+} from '../utils/mandatory-patrol-offline.util';
 
 export function usePatrol() {
   const queryClient = useQueryClient();
@@ -16,12 +21,43 @@ export function usePatrol() {
   const startMutation = useMutation<
     PatrolSession,
     Error,
-    { assignmentId?: string; resolveExistingPatrol?: boolean } | string | undefined
+    | {
+        assignmentId?: string;
+        resolveExistingPatrol?: boolean;
+        mandatoryPatrolConfigId?: string;
+        mandatoryPatrolInstanceId?: string;
+      }
+    | string
+    | undefined
   >({
     mutationFn: async (args) => {
       const assignmentId = typeof args === 'string' ? args : args?.assignmentId;
       const resolveExistingPatrol = typeof args === 'object' ? args?.resolveExistingPatrol : undefined;
+      let mandatoryPatrolConfigId = typeof args === 'object' ? args?.mandatoryPatrolConfigId : undefined;
+      let mandatoryPatrolInstanceId = typeof args === 'object' ? args?.mandatoryPatrolInstanceId : undefined;
       const startedAt = new Date().toISOString();
+
+      // If no explicit schedule ID was passed (e.g. started from Dashboard), resolve unambiguously if single DUE item exists
+      if (!mandatoryPatrolConfigId && !mandatoryPatrolInstanceId) {
+        const user = useAuthStore.getState().user;
+        const empId = user?.employeeId || (user as any)?.employee?.id;
+        const offlineSchedule = reconcileScheduleWithOfflineQueue(
+          loadBestOfflineMandatorySchedule(empId),
+          useOfflineStore.getState().queue,
+        );
+        if (
+          offlineSchedule?.hasAssignment &&
+          (!assignmentId || offlineSchedule.assignment?.id === assignmentId)
+        ) {
+          const dueItems = (offlineSchedule.mandatoryPatrols || []).filter(
+            (p) => p.status === 'DUE',
+          );
+          if (dueItems.length === 1) {
+            mandatoryPatrolConfigId = dueItems[0].configId || undefined;
+            mandatoryPatrolInstanceId = dueItems[0].id || undefined;
+          }
+        }
+      }
 
       if (!isConnected) {
         // Resolve exact target assignment by ID from cached active assignments list
@@ -47,12 +83,37 @@ export function usePatrol() {
           pauseCount: 0,
           totalDuration: null,
           remarks: null,
+          mandatoryPatrolConfigId: mandatoryPatrolConfigId || null,
+          mandatoryPatrolInstanceId: mandatoryPatrolInstanceId || null,
           assignment: targetAssignment || undefined,
         };
-        await useOfflineStore.getState().enqueue('/patrol-sessions/start', 'POST', { assignmentId, resolveExistingPatrol, startedAt, offlineSessionId }, offlineSessionId);
+        await useOfflineStore.getState().enqueue(
+          '/patrol-sessions/start',
+          'POST',
+          {
+            assignmentId,
+            resolveExistingPatrol,
+            startedAt,
+            offlineSessionId,
+            ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
+            ...(mandatoryPatrolInstanceId ? { mandatoryPatrolInstanceId } : {}),
+          },
+          offlineSessionId,
+        );
         return tempSession;
       }
-      return patrolApi.startPatrol(assignmentId, resolveExistingPatrol, startedAt);
+      const created = await patrolApi.startPatrol(
+        assignmentId,
+        resolveExistingPatrol,
+        startedAt,
+        undefined,
+        mandatoryPatrolConfigId,
+      );
+      return {
+        ...created,
+        mandatoryPatrolConfigId: created.mandatoryPatrolConfigId || mandatoryPatrolConfigId || null,
+        mandatoryPatrolInstanceId: mandatoryPatrolInstanceId || null,
+      };
     },
     onSuccess: async (data) => {
       await startSession(data);
@@ -95,12 +156,59 @@ export function usePatrol() {
   const completeMutation = useMutation<PatrolSession, Error, { id: string; remarks?: string }>({
     mutationFn: async ({ id, remarks }) => {
       const endedAt = new Date().toISOString();
-      const activeSessionId = id || usePatrolStore.getState().activeSession?.id || 'temp-active-session';
+      const activeSession = usePatrolStore.getState().activeSession;
+      const activeSessionId = id || activeSession?.id || 'temp-active-session';
+      let mandatoryPatrolConfigId = activeSession?.mandatoryPatrolConfigId || undefined;
+      let mandatoryPatrolInstanceId = activeSession?.mandatoryPatrolInstanceId || undefined;
+
+      if (!mandatoryPatrolConfigId && !mandatoryPatrolInstanceId) {
+        const user = useAuthStore.getState().user;
+        const empId = user?.employeeId || (user as any)?.employee?.id;
+        const offlineSchedule = reconcileScheduleWithOfflineQueue(
+          loadBestOfflineMandatorySchedule(empId),
+          useOfflineStore.getState().queue,
+        );
+        if (
+          offlineSchedule?.hasAssignment &&
+          (!activeSession?.assignmentId || offlineSchedule.assignment?.id === activeSession.assignmentId)
+        ) {
+          const compMs = new Date(endedAt).getTime();
+          const matching = (offlineSchedule.mandatoryPatrols || []).filter((p) => {
+            if (p.status === 'COMPLETED') return false;
+            const wStart = new Date(p.windowStart).getTime() - 10 * 60 * 1000;
+            const wEnd = new Date(p.windowEnd).getTime();
+            return compMs >= wStart && compMs <= wEnd;
+          });
+          if (matching.length === 1) {
+            mandatoryPatrolConfigId = matching[0].configId || undefined;
+            mandatoryPatrolInstanceId = matching[0].id || undefined;
+          }
+        }
+      }
+
       if (!isConnected) {
-        await useOfflineStore.getState().enqueue(`/patrol-sessions/${activeSessionId}/complete`, 'PATCH', { remarks, endedAt, offlineSessionId: activeSessionId }, activeSessionId);
+        await useOfflineStore.getState().enqueue(
+          `/patrol-sessions/${activeSessionId}/complete`,
+          'PATCH',
+          {
+            remarks,
+            endedAt,
+            offlineSessionId: activeSessionId,
+            ...(activeSession?.assignmentId ? { assignmentId: activeSession.assignmentId } : {}),
+            ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
+            ...(mandatoryPatrolInstanceId ? { mandatoryPatrolInstanceId } : {}),
+          },
+          activeSessionId,
+        );
         return {} as PatrolSession;
       }
-      return patrolApi.completePatrol(activeSessionId, remarks, endedAt);
+      return patrolApi.completePatrol(
+        activeSessionId,
+        remarks,
+        endedAt,
+        mandatoryPatrolConfigId,
+        mandatoryPatrolInstanceId,
+      );
     },
     onSuccess: async () => {
       await completeSession();

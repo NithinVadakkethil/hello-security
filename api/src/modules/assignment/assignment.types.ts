@@ -7,8 +7,10 @@ export interface CreateAssignmentDto {
   patrolRouteId?: string;
   patrolRouteIds?: string[];
   gateIds?: string[];
+  mandatoryPatrolConfigIds?: string[];
+  employeeMandatoryPatrols?: Record<string, string[]>;
   effectiveFrom: Date;
-  effectiveTo?: Date;
+  effectiveTo?: Date | null;
 }
 
 export interface UpdateAssignmentDto {
@@ -17,7 +19,8 @@ export interface UpdateAssignmentDto {
   assignmentType?: 'ROUTE' | 'DIRECT_CHECKPOINTS';
   patrolRouteId?: string;
   gateIds?: string[];
+  mandatoryPatrolConfigIds?: string[];
   effectiveFrom?: Date;
-  effectiveTo?: Date;
+  effectiveTo?: Date | null;
   isActive?: boolean;
 }

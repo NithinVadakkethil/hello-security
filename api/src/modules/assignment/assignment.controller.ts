@@ -51,7 +51,11 @@ export class AssignmentController {
 
   async get(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await assignmentService.get(req.params.id as string);
+      const user = currentUser(req);
+      const result = await assignmentService.get(
+        req.params.id as string,
+        user.tenantId || undefined,
+      );
 
       return res.json({
         success: true,
@@ -64,11 +68,13 @@ export class AssignmentController {
 
   async update(req: Request, res: Response, next: NextFunction) {
     try {
+      const user = currentUser(req);
       const body = updateAssignmentSchema.parse(req.body);
 
       const result = await assignmentService.update(
         req.params.id as string,
         body,
+        user.tenantId || undefined,
       );
 
       return res.json({
@@ -82,7 +88,11 @@ export class AssignmentController {
 
   async activate(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await assignmentService.activate(req.params.id as string);
+      const user = currentUser(req);
+      const result = await assignmentService.activate(
+        req.params.id as string,
+        user.tenantId || undefined,
+      );
 
       return res.json({
         success: true,
@@ -95,8 +105,10 @@ export class AssignmentController {
 
   async deactivate(req: Request, res: Response, next: NextFunction) {
     try {
+      const user = currentUser(req);
       const result = await assignmentService.deactivate(
         req.params.id as string,
+        user.tenantId || undefined,
       );
 
       return res.json({

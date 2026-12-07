@@ -17,6 +17,7 @@ export class PatrolSessionController {
       const assignmentId = req.body?.assignmentId || (req.query?.assignmentId as string | undefined);
       const resolveExistingPatrol = Boolean(req.body?.resolveExistingPatrol);
       const startedAt = req.body?.startedAt;
+      const mandatoryPatrolConfigId = req.body?.mandatoryPatrolConfigId;
 
       const result = await patrolSessionService.start(
         user.tenantId!,
@@ -24,6 +25,7 @@ export class PatrolSessionController {
         assignmentId,
         resolveExistingPatrol,
         startedAt,
+        mandatoryPatrolConfigId,
       );
 
       return res.status(HttpStatus.CREATED).json({
@@ -119,6 +121,10 @@ export class PatrolSessionController {
         body.endedAt || body.completedAt,
         employeeId,
         user.tenantId || undefined,
+        {
+          mandatoryPatrolConfigId: body.mandatoryPatrolConfigId,
+          mandatoryPatrolInstanceId: body.mandatoryPatrolInstanceId,
+        },
       );
 
       return res.json({

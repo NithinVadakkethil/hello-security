@@ -11,7 +11,8 @@ export class MandatoryPatrolController {
       throw new AppError(HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED, 'Employee account required.');
     }
 
-    const schedule = await mandatoryPatrolService.getEmployeeMandatorySchedule(employeeId);
+    const assignmentId = req.query?.assignmentId ? String(req.query.assignmentId) : undefined;
+    const schedule = await mandatoryPatrolService.getEmployeeMandatorySchedule(employeeId, assignmentId);
 
     return res.status(HttpStatus.OK).json({
       success: true,

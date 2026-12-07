@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronDown, Edit2, ToggleLeft, ToggleRight } from 'lucide-react';
 import Link from 'next/link';
-import { use, useEffect, useRef, useState } from 'react';
+import { use, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { z } from 'zod';
@@ -18,6 +18,11 @@ import { apiClient } from '../../../lib/axios';
 import { ApiResponse } from '../../../types/api';
 import { formatPatrolDate } from '../../../../lib/date-formatter';
 import { getRoleLabel } from '../page';
+import {
+  formatMandatoryTimeLabel,
+  MultiTimingDropdown,
+  ShiftMandatoryPatrolOption,
+} from '../components/MandatoryPatrolTimingsSelector';
 
 interface EmployeeDetail {
   id: string;
@@ -41,6 +46,7 @@ interface Shift {
   startTime: string;
   endTime: string;
   isActive: boolean;
+  mandatoryPatrols?: ShiftMandatoryPatrolOption[];
 }
 
 interface PatrolRoute {
@@ -78,6 +84,9 @@ interface Assignment {
     startTime: string;
     endTime: string;
   };
+  useCustomMandatoryPatrols?: boolean;
+  mandatoryPatrols?: ShiftMandatoryPatrolOption[];
+  selectedMandatoryPatrolIds?: string[];
   patrolRoute?: {
     id: string;
     name: string;
@@ -126,8 +135,11 @@ export default function EmployeeAssignmentsDetailPage({
   >('ROUTE');
   const [selectedRouteIds, setSelectedRouteIds] = useState<string[]>([]);
   const [selectedGateIds, setSelectedGateIds] = useState<string[]>([]);
+  const [selectedMandatoryConfigIds, setSelectedMandatoryConfigIds] = useState<string[]>([]);
   const [isRouteDropdownOpen, setIsRouteDropdownOpen] = useState(false);
   const routeDropdownRef = useRef<HTMLDivElement>(null);
+  const prevSiteIdRef = useRef<string>('');
+  const prevShiftIdRef = useRef<string>('');
 
   const [confirmStatus, setConfirmStatus] = useState<{
     isOpen: boolean;
@@ -202,12 +214,68 @@ export default function EmployeeAssignmentsDetailPage({
     handleSubmit,
     watch,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<AssignmentValues>({
     resolver: zodResolver(assignmentSchema as any),
   });
 
-  const selectedFormSiteId = watch('siteId');
+  const selectedFormSiteId = watch('siteId') || '';
+  const selectedFormShiftId = watch('shiftId') || '';
+
+  const { data: selectedShiftDetailRes } = useQuery<ApiResponse<Shift>>({
+    queryKey: ['shift-detail', selectedFormShiftId],
+    queryFn: () => apiClient.get(`/shifts/${selectedFormShiftId}`),
+    enabled: !!selectedFormShiftId,
+  });
+
+  const selectedShiftObj =
+    selectedShiftDetailRes?.data ||
+    activeShifts.find((s) => s.id === selectedFormShiftId) ||
+    null;
+
+  const availableShiftSchedules: ShiftMandatoryPatrolOption[] = useMemo(
+    () =>
+      selectedShiftObj && Array.isArray(selectedShiftObj.mandatoryPatrols)
+        ? selectedShiftObj.mandatoryPatrols
+        : [],
+    [selectedShiftObj],
+  );
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    if (prevSiteIdRef.current !== selectedFormSiteId) {
+      prevSiteIdRef.current = selectedFormSiteId;
+      setSelectedRouteIds([]);
+      setSelectedGateIds([]);
+      setValue('shiftId', '');
+      setSelectedMandatoryConfigIds([]);
+    }
+  }, [selectedFormSiteId, isModalOpen, setValue]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    if (prevShiftIdRef.current !== selectedFormShiftId) {
+      prevShiftIdRef.current = selectedFormShiftId;
+      setSelectedMandatoryConfigIds([]);
+    }
+  }, [selectedFormShiftId, isModalOpen]);
+
+  useEffect(() => {
+    if (
+      !selectedFormShiftId ||
+      !selectedShiftObj ||
+      selectedShiftObj.id !== selectedFormShiftId ||
+      !Array.isArray(selectedShiftObj.mandatoryPatrols)
+    ) {
+      return;
+    }
+    const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+    setSelectedMandatoryConfigIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [selectedFormShiftId, selectedShiftObj, availableShiftSchedules]);
 
   const { data: gatesRes } = useQuery<ApiResponse<GateItem[]>>({
     queryKey: ['gates', selectedFormSiteId, 'active'],
@@ -238,6 +306,12 @@ export default function EmployeeAssignmentsDetailPage({
         }
       } else {
         payload.gateIds = selectedGateIds;
+      }
+      if (availableShiftSchedules.length > 0) {
+        const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+        payload.mandatoryPatrolConfigIds = selectedMandatoryConfigIds.filter((cfgId) =>
+          validIds.has(cfgId),
+        );
       }
       if (values.effectiveTo) {
         payload.effectiveTo = new Date(values.effectiveTo).toISOString();
@@ -284,6 +358,8 @@ export default function EmployeeAssignmentsDetailPage({
   });
 
   const handleOpenEdit = (assignment: Assignment) => {
+    prevSiteIdRef.current = assignment.siteId;
+    prevShiftIdRef.current = assignment.shiftId;
     setEditingAssignment(assignment);
     setAssignmentType(
       assignment.assignmentType === 'DIRECT_CHECKPOINTS'
@@ -296,6 +372,10 @@ export default function EmployeeAssignmentsDetailPage({
     setSelectedGateIds(
       assignment.assignmentGates?.map((ag) => ag.gate.id) || [],
     );
+    const initialScheduleIds = assignment.useCustomMandatoryPatrols
+      ? assignment.selectedMandatoryPatrolIds || []
+      : (assignment.mandatoryPatrols || []).map((m) => m.id);
+    setSelectedMandatoryConfigIds(initialScheduleIds);
     setIsRouteDropdownOpen(false);
     reset({
       siteId: assignment.siteId,
@@ -312,6 +392,14 @@ export default function EmployeeAssignmentsDetailPage({
   };
 
   const onSubmit = (values: AssignmentValues) => {
+    if (availableShiftSchedules.length > 0) {
+      const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+      const chosen = selectedMandatoryConfigIds.filter((id) => validIds.has(id));
+      if (chosen.length === 0) {
+        toast.error('Please select at least one mandatory patrol timing for this shift.');
+        return;
+      }
+    }
     if (
       assignmentType === 'ROUTE' &&
       selectedRouteIds.length === 0 &&
@@ -373,6 +461,35 @@ export default function EmployeeAssignmentsDetailPage({
           </span>
         </div>
       ),
+    },
+    {
+      key: 'mandatoryPatrols',
+      label: 'Mandatory Patrols',
+      render: (row: Assignment) => {
+        const patrols = row.mandatoryPatrols || [];
+        if (patrols.length === 0) {
+          return (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              None
+            </span>
+          );
+        }
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+              {patrols.map((p) => formatMandatoryTimeLabel(p.requiredTime)).join(', ')}
+            </span>
+            <span
+              style={{
+                fontSize: '0.7rem',
+                color: row.useCustomMandatoryPatrols ? 'var(--primary)' : 'var(--text-muted)',
+              }}
+            >
+              {row.useCustomMandatoryPatrols ? 'Employee-specific' : 'Shift default'}
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: 'type',
@@ -689,6 +806,38 @@ export default function EmployeeAssignmentsDetailPage({
               error={errors.shiftId?.message}
               {...register('shiftId')}
             />
+          </div>
+
+          {/* SELECT MANDATORY PATROL TIMINGS */}
+          <div>
+            <label className="form-label">SELECT MANDATORY PATROL TIMINGS</label>
+            {!selectedFormShiftId ? (
+              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Select a shift slot above to view available mandatory patrol timings.
+              </p>
+            ) : availableShiftSchedules.length === 0 ? (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: 'rgba(100, 116, 139, 0.12)',
+                  border: '1px solid var(--border-color)',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                No mandatory patrol schedules configured for this shift.
+              </div>
+            ) : (
+              <MultiTimingDropdown
+                options={availableShiftSchedules}
+                selectedIds={selectedMandatoryConfigIds}
+                onChange={setSelectedMandatoryConfigIds}
+                placeholder="-- Select Mandatory Patrol Timings --"
+                ariaLabel="Mandatory patrol timings for assignment"
+                hasError={selectedMandatoryConfigIds.length === 0}
+              />
+            )}
           </div>
 
           {assignmentType === 'ROUTE' ? (

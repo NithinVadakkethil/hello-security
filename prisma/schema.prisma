@@ -416,6 +416,9 @@ model GuardAssignment {
 
   mandatoryPatrolInstances MandatoryPatrolInstance[]
 
+  useCustomMandatoryPatrols Boolean @default(false)
+  mandatoryPatrolSelections GuardAssignmentMandatoryPatrol[]
+
   attendances Attendance[]
 
   effectiveFrom DateTime
@@ -570,11 +573,15 @@ model PatrolSession {
 
   supervisorRemarks String?
 
+  mandatoryPatrolConfigId String?
+  mandatoryPatrolConfig   MandatoryPatrolConfig? @relation(fields: [mandatoryPatrolConfigId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
 
   updatedAt DateTime @updatedAt
 
   @@unique([clientId, patrolCode])
+  @@index([mandatoryPatrolConfigId])
 }
 
 model RefreshToken {
@@ -994,9 +1001,24 @@ model MandatoryPatrolConfig {
   updatedAt    DateTime @updatedAt
 
   mandatoryPatrolInstances MandatoryPatrolInstance[]
+  patrolSessions           PatrolSession[]
+  guardAssignmentSelections GuardAssignmentMandatoryPatrol[]
 
   @@unique([shiftId, sequence])
   @@index([shiftId])
+}
+
+model GuardAssignmentMandatoryPatrol {
+  id                      String                @id @default(cuid())
+  assignmentId            String
+  assignment              GuardAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  mandatoryPatrolConfigId String
+  mandatoryPatrolConfig   MandatoryPatrolConfig @relation(fields: [mandatoryPatrolConfigId], references: [id], onDelete: Cascade)
+  createdAt               DateTime              @default(now())
+
+  @@unique([assignmentId, mandatoryPatrolConfigId])
+  @@index([assignmentId])
+  @@index([mandatoryPatrolConfigId])
 }
 
 model Notification {

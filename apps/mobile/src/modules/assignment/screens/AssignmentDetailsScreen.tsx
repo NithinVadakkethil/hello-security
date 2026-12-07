@@ -62,6 +62,24 @@ export function AssignmentDetailsScreen({ route }: any) {
         <Text style={[styles.label, { color: colors.textSecondary }]}>Address</Text>
         <Text style={[styles.value, { color: colors.text }]}>{site?.address || 'No address registered'}</Text>
       </Card>
+
+      {Array.isArray(assignment.mandatoryPatrols) && assignment.mandatoryPatrols.length > 0 && (
+        <>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Assigned Mandatory Patrol Timings</Text>
+          <Card style={styles.card}>
+            {assignment.mandatoryPatrols.map((mp: any, idx: number) => (
+              <View key={mp.id || idx} style={{ marginBottom: idx === assignment.mandatoryPatrols.length - 1 ? 0 : 10 }}>
+                <Text style={[styles.label, { color: colors.textSecondary }]}>
+                  Mandatory Patrol {idx + 1}
+                </Text>
+                <Text style={[styles.value, { color: colors.text, marginBottom: 0 }]}>
+                  {mp.requiredTime} ({mp.windowBefore ?? 15} min before / {mp.windowAfter ?? 15} min after)
+                </Text>
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
     </ScrollView>
   );
 }

@@ -12,12 +12,14 @@ export const patrolApi = {
     resolveExistingPatrol?: boolean,
     startedAt?: string,
     faceAuthToken?: string,
+    mandatoryPatrolConfigId?: string,
   ): Promise<PatrolSession> => {
     const res = (await apiClient.post('/patrol-sessions/start', {
       assignmentId,
       resolveExistingPatrol,
       startedAt,
       faceAuthToken,
+      ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
     })) as any;
     return res.data;
   },
@@ -32,8 +34,19 @@ export const patrolApi = {
     return res.data;
   },
 
-  completePatrol: async (id: string, remarks?: string, endedAt?: string): Promise<PatrolSession> => {
-    const res = (await apiClient.patch(`/patrol-sessions/${id}/complete`, { remarks, endedAt })) as any;
+  completePatrol: async (
+    id: string,
+    remarks?: string,
+    endedAt?: string,
+    mandatoryPatrolConfigId?: string,
+    mandatoryPatrolInstanceId?: string,
+  ): Promise<PatrolSession> => {
+    const res = (await apiClient.patch(`/patrol-sessions/${id}/complete`, {
+      remarks,
+      endedAt,
+      ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
+      ...(mandatoryPatrolInstanceId ? { mandatoryPatrolInstanceId } : {}),
+    })) as any;
     return res.data;
   },
 

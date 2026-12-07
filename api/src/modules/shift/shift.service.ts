@@ -274,6 +274,7 @@ export class ShiftService {
     }
 
     let patrolsToSync: Array<{
+      id?: string;
       sequence: number;
       requiredTime: string;
       windowBefore: number;
@@ -282,6 +283,7 @@ export class ShiftService {
 
     if (dto.mandatoryPatrols !== undefined) {
       patrolsToSync = dto.mandatoryPatrols.map((p, idx) => ({
+        id: p.id,
         sequence: p.sequence ?? idx + 1,
         requiredTime: normalizeTimeInput(p.requiredTime) || p.requiredTime,
         windowBefore: p.windowBefore ?? 15,
@@ -289,10 +291,17 @@ export class ShiftService {
       }));
     } else if (dto.mandatoryPatrol1Time !== undefined || dto.mandatoryPatrol2Time !== undefined) {
       patrolsToSync = [];
+      const existingSeq1 = Array.isArray(shift.mandatoryPatrolConfigs)
+        ? shift.mandatoryPatrolConfigs.find((c: any) => c.sequence === 1)
+        : undefined;
+      const existingSeq2 = Array.isArray(shift.mandatoryPatrolConfigs)
+        ? shift.mandatoryPatrolConfigs.find((c: any) => c.sequence === 2)
+        : undefined;
       const p1Time = dto.mandatoryPatrol1Time !== undefined ? dto.mandatoryPatrol1Time : shift.mandatoryPatrol1Time;
       const p2Time = dto.mandatoryPatrol2Time !== undefined ? dto.mandatoryPatrol2Time : shift.mandatoryPatrol2Time;
       if (p1Time) {
         patrolsToSync.push({
+          id: existingSeq1?.id,
           sequence: 1,
           requiredTime: normalizeTimeInput(p1Time) || p1Time,
           windowBefore: dto.mandatoryPatrol1WindowBefore ?? shift.mandatoryPatrol1WindowBefore ?? 15,
@@ -301,6 +310,7 @@ export class ShiftService {
       }
       if (p2Time) {
         patrolsToSync.push({
+          id: existingSeq2?.id,
           sequence: 2,
           requiredTime: normalizeTimeInput(p2Time) || p2Time,
           windowBefore: dto.mandatoryPatrol2WindowBefore ?? shift.mandatoryPatrol2WindowBefore ?? 15,
@@ -328,16 +338,80 @@ export class ShiftService {
         shiftUpdateData.mandatoryPatrol2WindowBefore = p2 ? p2.windowBefore : 15;
         shiftUpdateData.mandatoryPatrol2WindowAfter = p2 ? p2.windowAfter : 15;
 
-        // Replace MandatoryPatrolConfig records for this shift
-        await tx.mandatoryPatrolConfig.deleteMany({
-          where: { shiftId: id },
-        });
+        // Preserve existing MandatoryPatrolConfig IDs in-place so employee assignments
+        // and historical MandatoryPatrolInstances keep stable references across shift edits.
+        const existingConfigs =
+          typeof tx.mandatoryPatrolConfig.findMany === 'function'
+            ? (await tx.mandatoryPatrolConfig.findMany({
+                where: { shiftId: id },
+                orderBy: { sequence: 'asc' },
+              })) || []
+            : Array.isArray(shift.mandatoryPatrolConfigs)
+            ? shift.mandatoryPatrolConfigs
+            : [];
 
-        if (patrolsToSync.length > 0) {
-          await tx.mandatoryPatrolConfig.createMany({
-            data: patrolsToSync.map((p, idx) => ({
+        const existingIds = new Set(existingConfigs.map((c: any) => c.id));
+        const keptEntries = patrolsToSync
+          .map((p, idx) => ({
+            ...p,
+            targetSequence: idx + 1,
+          }))
+          .filter((p) => p.id && existingIds.has(p.id));
+        const keptIdSet = new Set(keptEntries.map((p) => p.id as string));
+
+        const idsToDelete = existingConfigs
+          .map((c: any) => c.id)
+          .filter((cid: string) => !keptIdSet.has(cid));
+
+        if (idsToDelete.length > 0 && keptIdSet.size === 0) {
+          await tx.mandatoryPatrolConfig.deleteMany({
+            where: { shiftId: id },
+          });
+        } else if (idsToDelete.length > 0) {
+          await tx.mandatoryPatrolConfig.deleteMany({
+            where: {
               shiftId: id,
-              sequence: idx + 1,
+              id: { in: idsToDelete },
+            },
+          });
+        }
+
+        // Temporarily move kept sequences to negative range to avoid unique constraint
+        // collisions when schedules are reordered or an earlier item is deleted.
+        if (keptEntries.length > 0 && typeof tx.mandatoryPatrolConfig.update === 'function') {
+          for (let i = 0; i < keptEntries.length; i++) {
+            const entry = keptEntries[i];
+            await tx.mandatoryPatrolConfig.update({
+              where: { id: entry.id as string },
+              data: { sequence: -(1000 + i) },
+            });
+          }
+
+          for (const entry of keptEntries) {
+            await tx.mandatoryPatrolConfig.update({
+              where: { id: entry.id as string },
+              data: {
+                sequence: entry.targetSequence,
+                requiredTime: entry.requiredTime,
+                windowBefore: entry.windowBefore,
+                windowAfter: entry.windowAfter,
+              },
+            });
+          }
+        }
+
+        const newEntries = patrolsToSync
+          .map((p, idx) => ({
+            ...p,
+            targetSequence: idx + 1,
+          }))
+          .filter((p) => !p.id || !existingIds.has(p.id));
+
+        if (newEntries.length > 0) {
+          await tx.mandatoryPatrolConfig.createMany({
+            data: newEntries.map((p) => ({
+              shiftId: id,
+              sequence: p.targetSequence,
               requiredTime: p.requiredTime,
               windowBefore: p.windowBefore,
               windowAfter: p.windowAfter,

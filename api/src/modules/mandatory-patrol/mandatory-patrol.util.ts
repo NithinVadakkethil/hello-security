@@ -311,3 +311,89 @@ export function isTimeWithinShift(
   // OR on or before endMins (morning after midnight)
   return targetMins >= startMins || targetMins <= endMins;
 }
+
+export interface EffectiveMandatoryConfig {
+  id: string;
+  shiftId: string;
+  sequence: number;
+  requiredTime: string;
+  windowBefore: number;
+  windowAfter: number;
+}
+
+/**
+ * Resolves all mandatory patrol configs configured on a shift, with backward-compatibility
+ * synthesis from legacy Shift columns when `mandatoryPatrolConfigs` has not been populated.
+ */
+export function resolveShiftMandatoryConfigs(shift: any): EffectiveMandatoryConfig[] {
+  if (!shift) return [];
+
+  if (Array.isArray(shift.mandatoryPatrolConfigs) && shift.mandatoryPatrolConfigs.length > 0) {
+    return [...shift.mandatoryPatrolConfigs]
+      .sort((a: any, b: any) => (a.sequence ?? 0) - (b.sequence ?? 0))
+      .map((c: any) => ({
+        id: c.id,
+        shiftId: c.shiftId || shift.id,
+        sequence: c.sequence,
+        requiredTime: c.requiredTime,
+        windowBefore: c.windowBefore ?? 15,
+        windowAfter: c.windowAfter ?? 15,
+      }));
+  }
+
+  const fallback: EffectiveMandatoryConfig[] = [];
+  if (shift.mandatoryPatrol1Time) {
+    fallback.push({
+      id: `mpc_1_${shift.id}`,
+      shiftId: shift.id,
+      sequence: 1,
+      requiredTime: shift.mandatoryPatrol1Time,
+      windowBefore: shift.mandatoryPatrol1WindowBefore ?? 15,
+      windowAfter: shift.mandatoryPatrol1WindowAfter ?? 15,
+    });
+  }
+  if (shift.mandatoryPatrol2Time) {
+    fallback.push({
+      id: `mpc_2_${shift.id}`,
+      shiftId: shift.id,
+      sequence: 2,
+      requiredTime: shift.mandatoryPatrol2Time,
+      windowBefore: shift.mandatoryPatrol2WindowBefore ?? 15,
+      windowAfter: shift.mandatoryPatrol2WindowAfter ?? 15,
+    });
+  }
+  return fallback;
+}
+
+/**
+ * Resolves the effective mandatory patrol configs for an employee's assignment.
+ * - If `useCustomMandatoryPatrols` is true, returns ONLY the employee's explicitly selected configs
+ *   belonging to `assignment.shiftId`.
+ * - Otherwise (legacy / default assignments), falls back to all configs defined on the shift.
+ */
+export function resolveEffectiveMandatoryConfigs(assignment: any): EffectiveMandatoryConfig[] {
+  if (!assignment || !assignment.shift) return [];
+
+  if (assignment.useCustomMandatoryPatrols) {
+    const selections = Array.isArray(assignment.mandatoryPatrolSelections)
+      ? assignment.mandatoryPatrolSelections
+      : [];
+
+    const selectedConfigs = selections
+      .map((sel: any) => sel?.mandatoryPatrolConfig || sel)
+      .filter((c: any) => c && c.id && (!c.shiftId || c.shiftId === assignment.shiftId))
+      .sort((a: any, b: any) => (a.sequence ?? 0) - (b.sequence ?? 0))
+      .map((c: any) => ({
+        id: c.id,
+        shiftId: c.shiftId || assignment.shiftId,
+        sequence: c.sequence,
+        requiredTime: c.requiredTime,
+        windowBefore: c.windowBefore ?? 15,
+        windowAfter: c.windowAfter ?? 15,
+      }));
+
+    return selectedConfigs;
+  }
+
+  return resolveShiftMandatoryConfigs(assignment.shift);
+}

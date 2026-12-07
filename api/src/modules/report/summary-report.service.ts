@@ -229,6 +229,7 @@ export interface ReportDataset {
     completedPatrols: number;
     mandatoryScheduled: number;
     mandatoryCompleted: number;
+    mandatoryMissed?: number;
     mandatoryCompliancePct: number;
     completedCheckpoints: number;
     requiredCheckpoints: number;
@@ -246,6 +247,7 @@ export interface ReportDataset {
     patrolDurationFormatted: string;
     mandatoryScheduled: number;
     mandatoryCompleted: number;
+    mandatoryMissed?: number;
     mandatoryCompliancePct: number;
     checkpointsScanned: number;
     completedCheckpoints: number;
@@ -1032,6 +1034,7 @@ export class SummaryReportService {
     }));
 
     // 10. Site Summary Aggregation
+    const reportNow = new Date();
     const siteMap = new Map<string, any>();
     mandatoryInstances.forEach((m) => {
       const sId = m.assignment.siteId;
@@ -1044,6 +1047,7 @@ export class SummaryReportService {
           completedPatrols: 0,
           mandatoryScheduled: 0,
           mandatoryCompleted: 0,
+          mandatoryMissed: 0,
           mandatoryCompliancePct: 0,
           completedCheckpoints: 0,
           requiredCheckpoints: 0,
@@ -1052,7 +1056,12 @@ export class SummaryReportService {
       }
       const item = siteMap.get(sId);
       item.mandatoryScheduled += 1;
-      if (m.status === 'COMPLETED') item.mandatoryCompleted += 1;
+      const isCompleted = m.status === 'COMPLETED' || Boolean(m.patrolSessionId);
+      if (isCompleted) {
+        item.mandatoryCompleted += 1;
+      } else if (m.status === 'MISSED' || reportNow > new Date(m.windowEnd)) {
+        item.mandatoryMissed += 1;
+      }
     });
 
     patrolSessions.forEach((p) => {
@@ -1137,6 +1146,7 @@ export class SummaryReportService {
         patrolDurationSeconds: 0,
         mandatoryScheduled: 0,
         mandatoryCompleted: 0,
+        mandatoryMissed: 0,
         mandatoryCompliancePct: 0,
         checkpointsScanned: 0,
         completedCheckpoints: 0,
@@ -1162,6 +1172,7 @@ export class SummaryReportService {
           patrolDurationSeconds: 0,
           mandatoryScheduled: 0,
           mandatoryCompleted: 0,
+          mandatoryMissed: 0,
           mandatoryCompliancePct: 0,
           checkpointsScanned: 0,
           completedCheckpoints: 0,
@@ -1171,7 +1182,12 @@ export class SummaryReportService {
       }
       const item = empMap.get(eId);
       item.mandatoryScheduled += 1;
-      if (m.status === 'COMPLETED') item.mandatoryCompleted += 1;
+      const isCompleted = m.status === 'COMPLETED' || Boolean(m.patrolSessionId);
+      if (isCompleted) {
+        item.mandatoryCompleted += 1;
+      } else if (m.status === 'MISSED' || reportNow > new Date(m.windowEnd)) {
+        item.mandatoryMissed += 1;
+      }
     });
 
     patrolSessions.forEach((p) => {

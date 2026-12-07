@@ -1,10 +1,18 @@
 import { AppError } from '../../common/errors/AppError';
 import { ErrorCodes } from '../../common/errors/ErrorCodes';
 import { HttpStatus } from '../../common/errors/HttpStatus';
+import { logger } from '../../common/logger/logger';
+import { DEFAULT_TIMEZONE } from '../../common/utils/date-formatter.util';
 import { prisma } from '../../database/prisma';
 
 import { employeeRepository } from '../employee/employee.repository';
 import { gateRepository } from '../gate/gate.repository';
+import { mandatoryPatrolService } from '../mandatory-patrol/mandatory-patrol.service';
+import {
+  getEffectiveShiftDate,
+  resolveEffectiveMandatoryConfigs,
+  resolveShiftMandatoryConfigs,
+} from '../mandatory-patrol/mandatory-patrol.util';
 import { patrolRouteRepository } from '../patrol-route/patrol-route.repository';
 import { shiftRepository } from '../shift/shift.repository';
 import { siteRepository } from '../site/site.repository';
@@ -45,13 +53,69 @@ export function hydrateGateSubTasks(gate: any) {
 }
 
 export class AssignmentService {
+  private async resolveAndMaterializeShiftConfigs(shift: any) {
+    if (Array.isArray(shift.mandatoryPatrolConfigs) && shift.mandatoryPatrolConfigs.length > 0) {
+      return shift.mandatoryPatrolConfigs;
+    }
+    const synthesized = resolveShiftMandatoryConfigs(shift);
+    if (synthesized.length === 0) {
+      return [];
+    }
+    if (typeof prisma.mandatoryPatrolConfig?.upsert === 'function') {
+      const persisted: any[] = [];
+      for (const cfg of synthesized) {
+        const record = await prisma.mandatoryPatrolConfig.upsert({
+          where: {
+            shiftId_sequence: {
+              shiftId: shift.id,
+              sequence: cfg.sequence,
+            },
+          },
+          create: {
+            id: cfg.id,
+            shiftId: shift.id,
+            sequence: cfg.sequence,
+            requiredTime: cfg.requiredTime,
+            windowBefore: cfg.windowBefore,
+            windowAfter: cfg.windowAfter,
+          },
+          update: {},
+        });
+        persisted.push(record);
+      }
+      return persisted;
+    }
+    return synthesized;
+  }
+
+  private async safeSyncAssignmentMandatoryPatrols(assignmentId: string, shift?: any, site?: any) {
+    try {
+      const timeZone = (site as any)?.timeZone || DEFAULT_TIMEZONE;
+      const effectiveShiftDate = getEffectiveShiftDate(
+        shift?.startTime,
+        shift?.endTime,
+        new Date(),
+        timeZone,
+      );
+      await mandatoryPatrolService.syncMandatoryPatrolInstancesForAssignment(
+        assignmentId,
+        effectiveShiftDate,
+      );
+    } catch (err: any) {
+      logger.warn(
+        `[AssignmentService] Non-blocking mandatory patrol sync failed for assignment ${assignmentId}: ${err.message}`,
+      );
+    }
+  }
+
   async create(clientId: string, dto: CreateAssignmentDto) {
-    const targetEmployeeIds =
+    const rawEmployeeIds =
       dto.employeeIds && dto.employeeIds.length > 0
         ? dto.employeeIds
         : dto.employeeId
         ? [dto.employeeId]
         : [];
+    const targetEmployeeIds = Array.from(new Set(rawEmployeeIds));
 
     if (targetEmployeeIds.length === 0) {
       throw new AppError(
@@ -97,6 +161,69 @@ export class AssignmentService {
         ErrorCodes.VALIDATION_ERROR,
         'Shift is inactive.',
       );
+    }
+
+    // Resolve and validate mandatory patrol configs for the selected shift
+    const shiftConfigs = await this.resolveAndMaterializeShiftConfigs(shift);
+    const validShiftConfigIds = new Set<string>(shiftConfigs.map((c: any) => c.id));
+    const hasExplicitSelectionPayload =
+      dto.employeeMandatoryPatrols !== undefined ||
+      dto.mandatoryPatrolConfigIds !== undefined;
+
+    // Pre-validate all target employees before creating any assignment records
+    const validatedEmployees: any[] = [];
+    const perEmployeeConfigIds = new Map<string, string[]>();
+
+    for (const empId of targetEmployeeIds) {
+      const employee = await employeeRepository.findById(empId);
+
+      if (!employee || employee.clientId !== clientId) {
+        throw new AppError(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          'One or more selected employees do not exist or do not belong to your organization.',
+        );
+      }
+
+      if (employee.status !== 'ACTIVE') {
+        const empName = `${employee.firstName} ${employee.lastName || ''}`.trim();
+        throw new AppError(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          `Employee "${empName}" is inactive and cannot be assigned.`,
+        );
+      }
+
+      if (hasExplicitSelectionPayload) {
+        const rawForEmp = dto.employeeMandatoryPatrols
+          ? dto.employeeMandatoryPatrols[empId]
+          : dto.mandatoryPatrolConfigIds;
+
+        const uniqueSelected = Array.from(new Set(rawForEmp || []));
+
+        for (const cfgId of uniqueSelected) {
+          if (!validShiftConfigIds.has(cfgId)) {
+            throw new AppError(
+              HttpStatus.BAD_REQUEST,
+              ErrorCodes.VALIDATION_ERROR,
+              'One or more selected mandatory patrol timings do not belong to the selected shift.',
+            );
+          }
+        }
+
+        if (shiftConfigs.length > 0 && uniqueSelected.length === 0) {
+          const empName = `${employee.firstName} ${employee.lastName || ''}`.trim();
+          throw new AppError(
+            HttpStatus.BAD_REQUEST,
+            ErrorCodes.VALIDATION_ERROR,
+            `Please select at least one mandatory patrol timing for ${empName}.`,
+          );
+        }
+
+        perEmployeeConfigIds.set(empId, uniqueSelected);
+      }
+
+      validatedEmployees.push(employee);
     }
 
     const assignmentType =
@@ -210,13 +337,11 @@ export class AssignmentService {
     let createdCount = 0;
     let skippedCount = 0;
     const createdAssignments: any[] = [];
+    const useCustomMandatoryPatrols = hasExplicitSelectionPayload && shiftConfigs.length > 0;
 
-    for (const empId of targetEmployeeIds) {
-      const employee = await employeeRepository.findById(empId);
-
-      if (!employee || employee.clientId !== clientId || employee.status !== 'ACTIVE') {
-        continue;
-      }
+    for (const employee of validatedEmployees) {
+      const empId = employee.id;
+      const empConfigIds = perEmployeeConfigIds.get(empId) || [];
 
       if (assignmentType === 'ROUTE') {
         for (const routeId of targetRouteIds) {
@@ -241,10 +366,14 @@ export class AssignmentService {
             patrolRouteId: routeId,
             effectiveFrom: dto.effectiveFrom,
             effectiveTo: dto.effectiveTo,
+            useCustomMandatoryPatrols,
+            ...(useCustomMandatoryPatrols ? { mandatoryPatrolConfigIds: empConfigIds } : {}),
           });
 
+          await this.safeSyncAssignmentMandatoryPatrols(created.id, shift, site);
+
           createdCount++;
-          createdAssignments.push(created);
+          createdAssignments.push(this.formatAssignmentWithCompletion(created));
         }
       } else {
         const created = await assignmentRepository.create({
@@ -256,10 +385,14 @@ export class AssignmentService {
           gateIds: dto.gateIds,
           effectiveFrom: dto.effectiveFrom,
           effectiveTo: dto.effectiveTo,
+          useCustomMandatoryPatrols,
+          ...(useCustomMandatoryPatrols ? { mandatoryPatrolConfigIds: empConfigIds } : {}),
         });
 
+        await this.safeSyncAssignmentMandatoryPatrols(created.id, shift, site);
+
         createdCount++;
-        createdAssignments.push(created);
+        createdAssignments.push(this.formatAssignmentWithCompletion(created));
       }
     }
 
@@ -276,10 +409,11 @@ export class AssignmentService {
   }
 
   async list(clientId: string, isActive?: boolean) {
-    return assignmentRepository.list(clientId, isActive);
+    const assignments = await assignmentRepository.list(clientId, isActive);
+    return assignments.map((a: any) => this.formatAssignmentWithCompletion(a));
   }
 
-  async get(id: string) {
+  async get(id: string, tenantId?: string) {
     const assignment = await assignmentRepository.findById(id);
 
     if (!assignment) {
@@ -290,17 +424,114 @@ export class AssignmentService {
       );
     }
 
-    return assignment;
+    if (tenantId && assignment.clientId !== tenantId) {
+      throw new AppError(
+        HttpStatus.FORBIDDEN,
+        ErrorCodes.FORBIDDEN,
+        'Access denied. Assignment does not belong to your organization.',
+      );
+    }
+
+    return this.formatAssignmentWithCompletion(assignment);
   }
 
-  async update(id: string, dto: UpdateAssignmentDto) {
-    await this.get(id);
+  async update(id: string, dto: UpdateAssignmentDto, tenantId?: string) {
+    const existing = await this.get(id, tenantId);
+    const clientId = existing.clientId;
+    const targetSiteId = dto.siteId || existing.siteId;
 
-    return assignmentRepository.update(id, dto);
+    let targetSite = existing.site;
+    if (dto.siteId && dto.siteId !== existing.siteId) {
+      const site = await siteRepository.findById(dto.siteId);
+      if (!site || site.clientId !== clientId) {
+        throw new AppError(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Site not found.');
+      }
+      if (!site.isActive) {
+        throw new AppError(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Site is inactive.');
+      }
+      targetSite = site;
+    }
+
+    let targetShift = existing.shift;
+    if (dto.shiftId && dto.shiftId !== existing.shiftId) {
+      const shift = await shiftRepository.findById(dto.shiftId);
+      if (!shift || shift.clientId !== clientId) {
+        throw new AppError(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Shift not found.');
+      }
+      if (!shift.isActive) {
+        throw new AppError(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR, 'Shift is inactive.');
+      }
+      targetShift = shift;
+    }
+
+    if (dto.patrolRouteId) {
+      const patrolRoute = await patrolRouteRepository.findById(dto.patrolRouteId);
+      if (!patrolRoute || patrolRoute.clientId !== clientId) {
+        throw new AppError(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, 'Patrol route not found.');
+      }
+      if (patrolRoute.siteId !== targetSiteId) {
+        throw new AppError(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          `Patrol route "${patrolRoute.name}" does not belong to the selected site.`,
+        );
+      }
+    }
+
+    if (dto.gateIds && dto.gateIds.length > 0) {
+      for (const gateId of dto.gateIds) {
+        const gate = await gateRepository.findById(gateId);
+        if (!gate || gate.siteId !== targetSiteId) {
+          throw new AppError(
+            HttpStatus.BAD_REQUEST,
+            ErrorCodes.VALIDATION_ERROR,
+            'One or more selected checkpoints do not belong to the selected site.',
+          );
+        }
+      }
+    }
+
+    const updatePayload: any = { ...dto };
+    const shiftChanged = Boolean(dto.shiftId && dto.shiftId !== existing.shiftId);
+
+    if (dto.mandatoryPatrolConfigIds !== undefined) {
+      const shiftConfigs = await this.resolveAndMaterializeShiftConfigs(targetShift);
+      const validConfigIds = new Set<string>(shiftConfigs.map((c: any) => c.id));
+      const uniqueSelected = Array.from(new Set(dto.mandatoryPatrolConfigIds));
+
+      for (const cfgId of uniqueSelected) {
+        if (!validConfigIds.has(cfgId)) {
+          throw new AppError(
+            HttpStatus.BAD_REQUEST,
+            ErrorCodes.VALIDATION_ERROR,
+            'One or more selected mandatory patrol timings do not belong to the selected shift.',
+          );
+        }
+      }
+
+      if (shiftConfigs.length > 0 && uniqueSelected.length === 0) {
+        throw new AppError(
+          HttpStatus.BAD_REQUEST,
+          ErrorCodes.VALIDATION_ERROR,
+          'At least one mandatory patrol timing must be selected for this shift.',
+        );
+      }
+
+      updatePayload.useCustomMandatoryPatrols = shiftConfigs.length > 0;
+      updatePayload.mandatoryPatrolConfigIds = uniqueSelected;
+    } else if (shiftChanged) {
+      // Shift changed without explicit schedule selection: clear stale selections from old shift
+      updatePayload.useCustomMandatoryPatrols = false;
+      updatePayload.clearMandatoryPatrolSelections = true;
+    }
+
+    const updated = await assignmentRepository.update(id, updatePayload);
+    await this.safeSyncAssignmentMandatoryPatrols(id, targetShift, targetSite);
+    return this.formatAssignmentWithCompletion(updated);
   }
 
-  async activate(id: string) {
-    await this.get(id);
+  async activate(id: string, tenantId?: string) {
+    await this.get(id, tenantId);
 
     await assignmentRepository.activate(id);
 
@@ -309,8 +540,8 @@ export class AssignmentService {
     };
   }
 
-  async deactivate(id: string) {
-    await this.get(id);
+  async deactivate(id: string, tenantId?: string) {
+    await this.get(id, tenantId);
 
     await assignmentRepository.deactivate(id);
 
@@ -351,10 +582,19 @@ export class AssignmentService {
         };
       });
 
+    const effectiveMandatoryPatrols = resolveEffectiveMandatoryConfigs(assignment);
+    const useCustomMandatoryPatrols = Boolean(assignment.useCustomMandatoryPatrols);
+    const selectedMandatoryPatrolIds = useCustomMandatoryPatrols
+      ? effectiveMandatoryPatrols.map((c) => c.id)
+      : [];
+
     return {
       ...assignment,
       patrolRoute: filteredPatrolRoute,
       assignmentGates: filteredAssignmentGates,
+      useCustomMandatoryPatrols,
+      mandatoryPatrols: effectiveMandatoryPatrols,
+      selectedMandatoryPatrolIds,
       lastCompletedAt,
     };
   }

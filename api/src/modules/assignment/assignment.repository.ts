@@ -16,42 +16,56 @@ export const GATE_SUBTASKS_INCLUDE = {
   },
 };
 
+export const SHIFT_WITH_CONFIGS_INCLUDE = {
+  include: {
+    mandatoryPatrolConfigs: {
+      orderBy: { sequence: 'asc' as const },
+    },
+  },
+};
+
+export const MANDATORY_SELECTIONS_INCLUDE = {
+  include: {
+    mandatoryPatrolConfig: true,
+  },
+  orderBy: {
+    mandatoryPatrolConfig: {
+      sequence: 'asc' as const,
+    },
+  },
+};
+
 export class AssignmentRepository {
   create(data: any) {
-    const { gateIds, ...rest } = data;
-    if (gateIds && gateIds.length > 0) {
-      return prisma.guardAssignment.create({
-        data: {
-          ...rest,
-          assignmentGates: {
-            create: gateIds.map((gateId: string, idx: number) => ({
-              gateId,
-              sequence: idx + 1,
-            })),
-          },
-        },
-        include: {
-          employee: true,
-          site: true,
-          shift: true,
-          patrolRoute: true,
-          assignmentGates: {
-            include: {
-              gate: {
-                include: GATE_SUBTASKS_INCLUDE,
-              },
-            },
-          },
-        },
-      });
-    }
-
+    const { gateIds, mandatoryPatrolConfigIds, ...rest } = data;
     return prisma.guardAssignment.create({
-      data: rest,
+      data: {
+        ...rest,
+        ...(gateIds && gateIds.length > 0
+          ? {
+              assignmentGates: {
+                create: gateIds.map((gateId: string, idx: number) => ({
+                  gateId,
+                  sequence: idx + 1,
+                })),
+              },
+            }
+          : {}),
+        ...(mandatoryPatrolConfigIds && mandatoryPatrolConfigIds.length > 0
+          ? {
+              mandatoryPatrolSelections: {
+                create: mandatoryPatrolConfigIds.map((mandatoryPatrolConfigId: string) => ({
+                  mandatoryPatrolConfigId,
+                })),
+              },
+            }
+          : {}),
+      },
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: true,
         assignmentGates: {
           include: {
@@ -72,7 +86,8 @@ export class AssignmentRepository {
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: {
           include: {
             routeGates: {
@@ -110,7 +125,8 @@ export class AssignmentRepository {
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: {
           include: {
             routeGates: {
@@ -177,7 +193,8 @@ export class AssignmentRepository {
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: {
           include: {
             routeGates: {
@@ -226,7 +243,8 @@ export class AssignmentRepository {
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: {
           include: {
             routeGates: {
@@ -267,12 +285,67 @@ export class AssignmentRepository {
     });
   }
 
-  update(id: string, data: any) {
-    return prisma.guardAssignment.update({
-      where: {
-        id,
-      },
-      data,
+  async update(id: string, data: any) {
+    const {
+      gateIds,
+      mandatoryPatrolConfigIds,
+      clearMandatoryPatrolSelections,
+      ...rest
+    } = data;
+
+    return prisma.$transaction(async (tx) => {
+      if (gateIds !== undefined) {
+        await tx.guardAssignmentGate.deleteMany({
+          where: { assignmentId: id },
+        });
+        if (Array.isArray(gateIds) && gateIds.length > 0) {
+          await tx.guardAssignmentGate.createMany({
+            data: gateIds.map((gateId: string, idx: number) => ({
+              assignmentId: id,
+              gateId,
+              sequence: idx + 1,
+            })),
+          });
+        }
+      }
+
+      if (mandatoryPatrolConfigIds !== undefined || clearMandatoryPatrolSelections) {
+        await tx.guardAssignmentMandatoryPatrol.deleteMany({
+          where: { assignmentId: id },
+        });
+        if (Array.isArray(mandatoryPatrolConfigIds) && mandatoryPatrolConfigIds.length > 0) {
+          await tx.guardAssignmentMandatoryPatrol.createMany({
+            data: mandatoryPatrolConfigIds.map((mandatoryPatrolConfigId: string) => ({
+              assignmentId: id,
+              mandatoryPatrolConfigId,
+            })),
+          });
+        }
+      }
+
+      return tx.guardAssignment.update({
+        where: {
+          id,
+        },
+        data: rest,
+        include: {
+          employee: true,
+          site: true,
+          shift: SHIFT_WITH_CONFIGS_INCLUDE,
+          mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
+          patrolRoute: true,
+          assignmentGates: {
+            include: {
+              gate: {
+                include: GATE_SUBTASKS_INCLUDE,
+              },
+            },
+            orderBy: {
+              sequence: 'asc',
+            },
+          },
+        },
+      });
     });
   }
 
@@ -307,7 +380,8 @@ export class AssignmentRepository {
       include: {
         employee: true,
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: true,
         assignmentGates: {
           include: {
@@ -639,7 +713,8 @@ export class AssignmentRepository {
           },
         },
         site: true,
-        shift: true,
+        shift: SHIFT_WITH_CONFIGS_INCLUDE,
+        mandatoryPatrolSelections: MANDATORY_SELECTIONS_INCLUDE,
         patrolRoute: true,
         assignmentGates: {
           include: {

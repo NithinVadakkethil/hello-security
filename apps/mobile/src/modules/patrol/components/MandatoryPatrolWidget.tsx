@@ -1,85 +1,92 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { ShieldAlert, CheckCircle2, Clock, AlertTriangle, Play } from 'lucide-react-native';
 import { useTheme } from '../../../app/hooks/useTheme';
 import { apiClient } from '../../../app/api/api-client';
+import { useAuthStore } from '../../../app/store/auth-store';
+import { useOfflineStore } from '../../../app/store/offline-store';
 import { Card } from '../../dashboard/components/WidgetCard';
 import { formatPatrolTime } from '../../../app/utils/date-formatter';
-import { storage } from '../../../app/utils/mmkv-storage';
+import {
+  MandatoryPatrolItem,
+  MandatoryScheduleData,
+  loadBestOfflineMandatorySchedule,
+  reconcileScheduleWithOfflineQueue,
+  saveCachedMandatorySchedule,
+} from '../utils/mandatory-patrol-offline.util';
 
-export interface MandatoryPatrolItem {
-  id: string;
-  sequence: number;
-  scheduledAt: string;
-  windowStart: string;
-  windowEnd: string;
-  status: 'UPCOMING' | 'DUE' | 'COMPLETED' | 'MISSED';
-  completedAt?: string | null;
-  patrolSessionId?: string | null;
-}
-
-export interface MandatoryScheduleData {
-  hasAssignment: boolean;
-  assignment?: {
-    id: string;
-    siteName?: string;
-    shiftName?: string;
-    shiftStartTime?: string;
-    shiftEndTime?: string;
-    routeName?: string;
-  } | null;
-  mandatoryPatrols: MandatoryPatrolItem[];
-}
+export type { MandatoryPatrolItem, MandatoryScheduleData };
 
 export function MandatoryPatrolWidget() {
   const { colors } = useTheme();
   const navigation = useNavigation<any>();
+  const user = useAuthStore((state) => state.user);
+  const employeeId = user?.employeeId || (user as any)?.employee?.id;
+  const offlineQueue = useOfflineStore((state) => state.queue);
+  const isConnected = useOfflineStore((state) => state.isConnected);
 
-  const handleStartPatrol = () => {
-    navigation.navigate('Dashboard', {
-      screen: 'PatrolTab',
-      params: {
-        assignmentId: data?.assignment?.id,
-      },
-    });
-  };
-
-  const [data, setData] = useState<MandatoryScheduleData | null>(() => {
-    try {
-      const cached = storage.getString('cached_mandatory_patrol_schedule');
-      if (cached) return JSON.parse(cached);
-    } catch {
-      // Ignore storage read error
-    }
-    return null;
-  });
-  const [loading, setLoading] = useState(!data);
+  const [rawData, setRawData] = useState<MandatoryScheduleData | null>(() =>
+    loadBestOfflineMandatorySchedule(employeeId),
+  );
+  const rawDataRef = useRef<MandatoryScheduleData | null>(rawData);
+  rawDataRef.current = rawData;
+  const [loading, setLoading] = useState(!rawData);
 
   const fetchSchedule = useCallback(async () => {
     try {
-      setLoading(true);
+      setLoading((prev) => prev || !rawDataRef.current);
+      if (!isConnected) {
+        const offlineData = loadBestOfflineMandatorySchedule(employeeId);
+        if (offlineData) {
+          setRawData(offlineData);
+        }
+        return;
+      }
       const res = await apiClient.get('/mandatory-patrols/me');
       if (res.data) {
-        setData(res.data);
-        try {
-          storage.set('cached_mandatory_patrol_schedule', JSON.stringify(res.data));
-        } catch {
-          // Ignore storage write error
-        }
+        setRawData(res.data);
+        saveCachedMandatorySchedule(employeeId, res.data);
       }
     } catch (err) {
-      console.warn('[MandatoryPatrolWidget] Failed to fetch mandatory schedule:', err);
+      console.warn('[MandatoryPatrolWidget] Failed to fetch mandatory schedule, using offline cache:', err);
+      const offlineData = loadBestOfflineMandatorySchedule(employeeId);
+      if (offlineData) {
+        setRawData(offlineData);
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [employeeId, isConnected]);
 
   useFocusEffect(
     useCallback(() => {
       fetchSchedule();
     }, [fetchSchedule]),
   );
+
+  // Re-fetch when connectivity returns after offline activity
+  useEffect(() => {
+    if (isConnected) {
+      fetchSchedule();
+    }
+  }, [isConnected, fetchSchedule]);
+
+  const data = useMemo(
+    () => reconcileScheduleWithOfflineQueue(rawData, offlineQueue),
+    [rawData, offlineQueue],
+  );
+
+  const handleStartPatrol = (item?: MandatoryPatrolItem) => {
+    navigation.navigate('Dashboard', {
+      screen: 'PatrolTab',
+      params: {
+        assignmentId: data?.assignment?.id,
+        mandatoryPatrolConfigId: item?.configId || undefined,
+        mandatoryPatrolInstanceId: item?.id || undefined,
+      },
+    });
+  };
 
   if (loading && !data) {
     return (
@@ -153,13 +160,13 @@ export function MandatoryPatrolWidget() {
         </View>
 
         {/* Patrol Items List */}
-        {data.mandatoryPatrols.map((item) => {
+        {data.mandatoryPatrols.map((item, idx) => {
           const isDue = item.status === 'DUE';
           const isCompleted = item.status === 'COMPLETED';
 
           return (
             <View
-              key={item.id}
+              key={item.id || `${item.configId || idx}`}
               style={[
                 styles.patrolRow,
                 { borderColor: colors.border },
@@ -169,7 +176,7 @@ export function MandatoryPatrolWidget() {
               <View style={styles.leftCol}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
                   <Text style={[styles.patrolTitle, { color: colors.text }]}>
-                    Mandatory Patrol {item.sequence}
+                    Mandatory Patrol {idx + 1}
                   </Text>
                   {getStatusBadge(item)}
                 </View>
@@ -188,7 +195,7 @@ export function MandatoryPatrolWidget() {
               {isDue && (
                 <TouchableOpacity
                   style={[styles.patrolActionBtn, { backgroundColor: '#EF4444' }]}
-                  onPress={handleStartPatrol}
+                  onPress={() => handleStartPatrol(item)}
                 >
                   <Play size={12} color="#fff" fill="#fff" />
                   <Text style={styles.patrolActionText}>Patrol</Text>

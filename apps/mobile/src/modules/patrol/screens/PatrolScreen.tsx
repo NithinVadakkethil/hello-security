@@ -673,6 +673,8 @@ export function PatrolScreen() {
       await startPatrol({
         assignmentId: assignment?.id,
         resolveExistingPatrol: resolveExisting,
+        mandatoryPatrolConfigId: routeParams?.mandatoryPatrolConfigId,
+        mandatoryPatrolInstanceId: routeParams?.mandatoryPatrolInstanceId,
       });
       Alert.alert(
         'Patrol Started',

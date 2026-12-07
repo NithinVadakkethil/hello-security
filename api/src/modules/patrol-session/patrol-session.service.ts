@@ -23,6 +23,7 @@ export class PatrolSessionService {
     targetAssignmentId?: string,
     resolveExistingPatrol?: boolean,
     customStartedAt?: string | Date,
+    mandatoryPatrolConfigId?: string,
   ) {
     if (!employeeId) {
       throw new AppError(
@@ -169,12 +170,28 @@ export class PatrolSessionService {
     // Generate Patrol Code based on highest existing valid DB record
     const patrolCode = await patrolSessionRepository.getNextPatrolCode(clientId);
 
+    // Only persist mandatoryPatrolConfigId if it exists on the assignment's shift
+    let validMandatoryConfigId: string | undefined;
+    if (mandatoryPatrolConfigId && assignment?.shiftId) {
+      const cfg =
+        typeof prisma.mandatoryPatrolConfig?.findFirst === 'function'
+          ? await prisma.mandatoryPatrolConfig.findFirst({
+              where: { id: mandatoryPatrolConfigId, shiftId: assignment.shiftId },
+              select: { id: true },
+            })
+          : null;
+      if (cfg) {
+        validMandatoryConfigId = cfg.id;
+      }
+    }
+
     return patrolSessionRepository.create({
       clientId,
       assignmentId: assignment.id,
       patrolCode,
       startedAt,
       status: PatrolStatus.IN_PROGRESS,
+      ...(validMandatoryConfigId ? { mandatoryPatrolConfigId: validMandatoryConfigId } : {}),
     });
   }
 
@@ -260,6 +277,10 @@ export class PatrolSessionService {
     customEndedAt?: string | Date,
     employeeId?: string,
     tenantId?: string,
+    mandatoryOptions?: {
+      mandatoryPatrolConfigId?: string;
+      mandatoryPatrolInstanceId?: string;
+    },
   ) {
     let patrol = await patrolSessionRepository.findById(id);
 
@@ -385,7 +406,10 @@ export class PatrolSessionService {
 
     // Check if patrol completion satisfies an active mandatory patrol window
     try {
-      const isMandatory = await mandatoryPatrolService.handlePatrolCompleted(completedPatrol);
+      const isMandatory = await mandatoryPatrolService.handlePatrolCompleted(
+        completedPatrol,
+        mandatoryOptions,
+      );
       if (!isMandatory) {
         // Emit general PATROL_COMPLETED notification
         const sessionWithDetails = await patrolSessionRepository.findFullById(id);
