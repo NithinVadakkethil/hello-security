@@ -147,6 +147,8 @@ model Client {
 
   attendances Attendance[]
 
+  shiftCompletionEmailJobs ShiftCompletionEmailJob[]
+
   checkpointCategories CheckpointCategory[]
 }
 
@@ -248,6 +250,8 @@ model Employee {
   mandatoryPatrolInstances MandatoryPatrolInstance[]
 
   attendances Attendance[]
+
+  shiftCompletionEmailJobs ShiftCompletionEmailJob[]
 
   @@unique([clientId, employeeNumber])
   @@index([clientId, supervisedRole])
@@ -1081,6 +1085,8 @@ model Attendance {
   verificationMethod String @default("FACE_VERIFICATION")
   verificationStatus String @default("VERIFIED") // "VERIFIED" | "PENDING"
 
+  shiftCompletionEmailJob ShiftCompletionEmailJob?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1132,6 +1138,43 @@ model CategorySubTask {
   @@unique([categoryId, role, taskName])
   @@index([categoryId])
   @@index([role])
+}
+
+model ShiftCompletionEmailJob {
+  id              String     @id @default(cuid())
+
+  clientId        String
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  employeeId      String
+  employee        Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  attendanceId    String     @unique
+  attendance      Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  assignmentId    String?
+  shiftId         String?
+  siteId          String?
+
+  shiftDate       DateTime   @db.Date
+  checkOutAt      DateTime
+  dueAt           DateTime
+
+  status          String     @default("PENDING") // PENDING | PROCESSING | SENT | FAILED | CANCELLED
+  attempts        Int        @default(0)
+  maxAttempts     Int        @default(3)
+  errorMessage    String?
+  cancelledReason String?
+  cancelledAt     DateTime?
+  sentAt          DateTime?
+  bullJobId       String?
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([status, dueAt])
+  @@index([clientId, status])
+  @@index([employeeId, shiftDate])
 }
 
 

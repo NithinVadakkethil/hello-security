@@ -2,9 +2,22 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import { AnalyticsResult, ReportQueryDto } from './report.types';
 import { isRoleMatching } from '../../common/utils/role-matching';
-import { isCheckpointEligibleForSession } from '../../common/utils/checkpoint-eligibility.util';
+import {
+  calculateSessionCheckpointMetrics,
+  isCheckpointEligibleForSession,
+} from '../../common/utils/checkpoint-eligibility.util';
+import {
+  DEFAULT_TIMEZONE,
+  calculatePatrolDurationSeconds,
+  formatDurationHuman,
+  formatPatrolDate,
+  formatPatrolDuration,
+  formatPatrolTime,
+} from '../../common/utils/date-formatter.util';
+import { formatEmiratesId } from '../../common/utils/emirates-id.util';
 import { GATE_SUBTASKS_INCLUDE } from '../assignment/assignment.repository';
 import { hydrateGateSubTasks } from '../assignment/assignment.service';
+import { formatRoleLabel } from './summary-report.service';
 
 export class ReportRepository {
   private buildWhereClause(clientId: string | string[] | undefined, query: ReportQueryDto): Prisma.PatrolSessionWhereInput {
@@ -318,45 +331,45 @@ export class ReportRepository {
     };
   }
 
+  private resolveOrderByClause(sortBy?: string, sortOrder: 'asc' | 'desc' = 'desc'): any {
+    const dir = sortOrder === 'asc' ? 'asc' : 'desc';
+    switch (sortBy) {
+      case 'patrolCode':
+        return [{ patrolCode: dir }, { id: 'desc' }];
+      case 'durationSeconds':
+      case 'duration':
+      case 'totalDuration':
+        return [{ totalDuration: dir }, { startedAt: 'desc' }];
+      case 'employeeName':
+        return [{ assignment: { employee: { firstName: dir } } }, { startedAt: 'desc' }];
+      case 'startedAt':
+      case 'date':
+      default:
+        return [{ startedAt: dir }, { id: 'desc' }];
+    }
+  }
+
   async findInspectionReports(clientId: string | undefined, query: ReportQueryDto) {
     const where = this.buildWhereClause(clientId, query);
-    const page = query.page || 1;
-    const limit = query.limit || 10;
-    const skip = (page - 1) * limit;
+    const isAllLimit = query.limit === 'all';
+    const page = isAllLimit ? 1 : (query.page || 1);
+    const numericLimit = isAllLimit ? 10000 : Math.max(1, Number(query.limit) || 10);
+    const skip = (page - 1) * numericLimit;
+    const orderBy = this.resolveOrderByClause(query.sortBy, query.sortOrder);
 
-    const [total, data] = await Promise.all([
-      prisma.patrolSession.count({ where }),
-      prisma.patrolSession.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: {
-          [query.sortBy || 'startedAt']: query.sortOrder || 'desc',
-        },
+    const compFilterRaw = (query.completionStatus || '').toUpperCase().trim();
+    const hasCompletionStatusFilter = compFilterRaw === 'COMPLETED' || compFilterRaw === 'INCOMPLETE';
+
+    const sessionInclude = {
+      client: true,
+      assignment: {
         include: {
-          client: true,
-          assignment: {
+          employee: true,
+          site: true,
+          shift: true,
+          patrolRoute: {
             include: {
-              employee: true,
-              site: true,
-              shift: true,
-              patrolRoute: {
-                include: {
-                  routeGates: {
-                    include: {
-                      gate: {
-                        include: {
-                          ...GATE_SUBTASKS_INCLUDE,
-                        },
-                      },
-                    },
-                    orderBy: {
-                      sequence: 'asc',
-                    },
-                  },
-                },
-              },
-              assignmentGates: {
+              routeGates: {
                 include: {
                   gate: {
                     include: {
@@ -365,55 +378,156 @@ export class ReportRepository {
                   },
                 },
                 orderBy: {
-                  sequence: 'asc',
+                  sequence: 'asc' as const,
                 },
               },
             },
           },
-          managerUser: {
-            select: {
-              id: true,
-              email: true,
-              role: true,
-              employee: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true,
-                  employeeNumber: true,
-                  role: true,
-                  emiratesId: true,
-                },
-              },
-            },
-          },
-          checkpoints: {
+          assignmentGates: {
             include: {
               gate: {
                 include: {
-                  site: {
-                    select: {
-                      id: true,
-                      name: true,
-                      clientId: true,
-                    },
-                  },
                   ...GATE_SUBTASKS_INCLUDE,
-                },
-              },
-              subTaskResponses: {
-                include: {
-                  gateSubTask: true,
                 },
               },
             },
             orderBy: {
-              scannedAt: 'asc',
+              sequence: 'asc' as const,
             },
           },
         },
-      }),
-    ]);
+      },
+      managerUser: {
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          employee: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              employeeNumber: true,
+              role: true,
+              designation: true,
+              emiratesId: true,
+            },
+          },
+        },
+      },
+      checkpoints: {
+        include: {
+          gate: {
+            include: {
+              site: {
+                select: {
+                  id: true,
+                  name: true,
+                  clientId: true,
+                },
+              },
+              ...GATE_SUBTASKS_INCLUDE,
+            },
+          },
+          subTaskResponses: {
+            include: {
+              gateSubTask: true,
+            },
+          },
+        },
+        orderBy: {
+          scannedAt: 'asc' as const,
+        },
+      },
+    };
+
+    let total = 0;
+    let data: any[] = [];
+
+    if (hasCompletionStatusFilter) {
+      // If caller also restricted lifecycle status to a non-COMPLETED status, finalized completion cannot match
+      if (query.status && query.status !== 'ALL' && query.status !== 'COMPLETED') {
+        total = 0;
+        data = [];
+      } else {
+        const candidateWhere: Prisma.PatrolSessionWhereInput = {
+          ...where,
+          status: 'COMPLETED',
+        };
+        const candidates = await prisma.patrolSession.findMany({
+          where: candidateWhere,
+          orderBy,
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+            endedAt: true,
+            createdAt: true,
+            assignment: {
+              select: {
+                assignmentType: true,
+                patrolRoute: {
+                  select: {
+                    routeGates: {
+                      select: {
+                        gateId: true,
+                        gate: { select: { id: true, isActive: true, updatedAt: true } },
+                      },
+                    },
+                  },
+                },
+                assignmentGates: {
+                  select: {
+                    gateId: true,
+                    gate: { select: { id: true, isActive: true, updatedAt: true } },
+                  },
+                },
+              },
+            },
+            checkpoints: {
+              select: {
+                id: true,
+                gateId: true,
+                scannedAt: true,
+                completedAt: true,
+                status: true,
+              },
+            },
+          },
+        });
+
+        const matchingIds: string[] = [];
+        for (const cand of candidates) {
+          const metrics = calculateSessionCheckpointMetrics(cand);
+          if (metrics.checkpointCompletionStatus === compFilterRaw) {
+            matchingIds.push(cand.id);
+          }
+        }
+
+        total = matchingIds.length;
+        const pagedIds = isAllLimit ? matchingIds : matchingIds.slice(skip, skip + numericLimit);
+        data =
+          pagedIds.length > 0
+            ? await prisma.patrolSession.findMany({
+                where: { ...candidateWhere, id: { in: pagedIds } },
+                orderBy,
+                include: sessionInclude,
+              })
+            : [];
+      }
+    } else {
+      const [fetchedTotal, fetchedData] = await Promise.all([
+        prisma.patrolSession.count({ where }),
+        prisma.patrolSession.findMany({
+          where,
+          ...(isAllLimit ? {} : { skip, take: numericLimit }),
+          orderBy,
+          include: sessionInclude,
+        }),
+      ]);
+      total = fetchedTotal;
+      data = fetchedData;
+    }
 
     // Fetch incidents and snags for each session
     const sessionIds = data.map((d) => d.id);
@@ -500,13 +614,14 @@ export class ReportRepository {
       const sessionIncidents = incidents.filter((i) => i.patrolSessionId === session.id);
       const sessionSnags = snags.filter((s) => s.patrolSessionId === session.id);
       const officerRole = session.assignment?.employee?.role || 'SECURITY';
+      const isManagerSession = !!session.managerUserId;
 
       const filterSubTasks = (subTasks: any[]) => {
         if (!Array.isArray(subTasks)) return [];
         return subTasks.filter((st) => isRoleMatching(st.role, officerRole));
       };
 
-      const filteredCheckpoints = (session.checkpoints || []).map((cp) => {
+      const filteredCheckpoints = (session.checkpoints || []).map((cp: any) => {
         const hydratedGate = cp.gate ? hydrateGateSubTasks(cp.gate) : null;
         return {
           ...cp,
@@ -516,7 +631,7 @@ export class ReportRepository {
                 subTasks: filterSubTasks(hydratedGate.subTasks),
               }
             : null,
-          subTaskResponses: (cp.subTaskResponses || []).filter((res) => {
+          subTaskResponses: (cp.subTaskResponses || []).filter((res: any) => {
             const role = res.roleSnapshot || res.gateSubTask?.role || (res as any).role;
             return role ? isRoleMatching(role, officerRole) : true;
           }),
@@ -529,7 +644,7 @@ export class ReportRepository {
             patrolRoute: session.assignment.patrolRoute
               ? {
                   ...session.assignment.patrolRoute,
-                  routeGates: (session.assignment.patrolRoute.routeGates || []).map((rg) => {
+                  routeGates: (session.assignment.patrolRoute.routeGates || []).map((rg: any) => {
                     const hydratedGate = rg.gate ? hydrateGateSubTasks(rg.gate) : null;
                     return {
                       ...rg,
@@ -543,7 +658,7 @@ export class ReportRepository {
                   }),
                 }
               : session.assignment.patrolRoute,
-            assignmentGates: (session.assignment.assignmentGates || []).map((ag) => {
+            assignmentGates: (session.assignment.assignmentGates || []).map((ag: any) => {
               const hydratedGate = ag.gate ? hydrateGateSubTasks(ag.gate) : null;
               return {
                 ...ag,
@@ -558,22 +673,77 @@ export class ReportRepository {
           }
         : session.assignment;
 
+      const metrics = calculateSessionCheckpointMetrics(session);
+      const durationSec = calculatePatrolDurationSeconds(
+        session.startedAt,
+        session.endedAt,
+        session.totalDuration,
+      );
+      const durationFormatted =
+        session.status === 'COMPLETED' || session.endedAt
+          ? durationSec !== null
+            ? formatDurationHuman(durationSec)
+            : '—'
+          : formatPatrolDuration(session);
+
+      const emp = session.assignment?.employee || (session.managerUser as any)?.employee;
+      const cpSites = Array.from(
+        new Set(
+          (session.checkpoints || [])
+            .map((cp: any) => cp.gate?.site?.name)
+            .filter(Boolean),
+        ),
+      );
+      const siteName = isManagerSession
+        ? cpSites.length > 1
+          ? `${cpSites.length} Sites (${cpSites.join(', ')})`
+          : (cpSites[0] as string) || 'Manager Inspection'
+        : session.assignment?.site?.name || 'N/A';
+
+      const routeName = isManagerSession
+        ? 'Manager Inspection'
+        : session.assignment?.patrolRoute?.name || 'Direct Checkpoints';
+
       return {
         ...session,
         assignment: filteredAssignment,
         checkpoints: filteredCheckpoints,
         incidents: sessionIncidents,
         snags: sessionSnags,
+        checkpointCompletionStatus: metrics.checkpointCompletionStatus,
+        totalCheckpoints: metrics.totalCheckpoints,
+        scannedCheckpoints: metrics.scannedCheckpoints,
+        missedCheckpoints: metrics.missedCheckpoints,
+        compliancePct: metrics.compliancePct,
+        durationSeconds: durationSec ?? 0,
+        durationFormatted,
+        dateFormatted: formatPatrolDate(session.startedAt, DEFAULT_TIMEZONE),
+        startTimeFormatted: formatPatrolTime(session.startedAt, DEFAULT_TIMEZONE),
+        endTimeFormatted: session.endedAt ? formatPatrolTime(session.endedAt, DEFAULT_TIMEZONE) : '—',
+        siteName,
+        routeName,
+        shiftName: session.assignment?.shift?.name || 'N/A',
+        employeeId: emp?.id || null,
+        employeeName: emp
+          ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim()
+          : (session.managerUser as any)?.email || '—',
+        employeeCode: emp?.employeeNumber || (isManagerSession ? 'MGR' : '—'),
+        employeeRole: emp
+          ? formatRoleLabel(emp.role, (emp as any).designation)
+          : isManagerSession
+            ? 'Community Manager'
+            : '—',
+        emiratesId: formatEmiratesId(emp?.emiratesId),
       };
     });
 
     return {
       data: enrichedData,
       pagination: {
-        page,
-        limit,
+        page: isAllLimit ? 1 : page,
+        limit: isAllLimit ? 'all' : numericLimit,
         total,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
+        totalPages: isAllLimit ? 1 : Math.max(1, Math.ceil(total / numericLimit)),
       },
     };
   }

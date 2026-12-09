@@ -47,10 +47,12 @@ export class EmployeeRepository {
     });
   }
 
-  findByEmail(email: string) {
+  findByEmail(email: string, excludeEmployeeId?: string) {
+    const clean = email.trim();
     return prisma.employee.findFirst({
       where: {
-        email,
+        email: { equals: clean, mode: 'insensitive' },
+        ...(excludeEmployeeId ? { id: { not: excludeEmployeeId } } : {}),
       },
     });
   }

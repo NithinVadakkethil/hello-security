@@ -45,9 +45,10 @@ export class EmployeeService {
       }
     }
 
-    // Check duplicate employee email
-    if (dto.email) {
-      const existingEmployee = await employeeRepository.findByEmail(dto.email);
+    // Normalize and check duplicate employee/user email case-insensitively
+    const normalizedEmail = dto.email ? dto.email.trim().toLowerCase() : undefined;
+    if (normalizedEmail) {
+      const existingEmployee = await employeeRepository.findByEmail(normalizedEmail);
 
       if (existingEmployee) {
         throw new AppError(
@@ -57,10 +58,11 @@ export class EmployeeService {
         );
       }
 
-      const existingUser = await prisma.user.findUnique({
+      const existingUser = await prisma.user.findFirst({
         where: {
-          email: dto.email,
+          email: { equals: normalizedEmail, mode: 'insensitive' },
         },
+        select: { id: true },
       });
 
       if (existingUser) {
@@ -170,7 +172,7 @@ export class EmployeeService {
             firstName: dto.firstName,
             lastName: dto.lastName || null,
 
-            email: dto.email,
+            email: normalizedEmail,
             phone: dto.phone,
             emiratesId: normalizedEmiratesId,
 
@@ -188,12 +190,12 @@ export class EmployeeService {
           },
         });
 
-        if (dto.email) {
+        if (normalizedEmail) {
           await tx.user.create({
             data: {
               clientId,
               employeeId: createdEmployee.id,
-              email: dto.email,
+              email: normalizedEmail,
               password: hashedPassword,
               rawPassword: temporaryPassword,
               role: dto.role,
@@ -208,7 +210,7 @@ export class EmployeeService {
 
     return {
       employee,
-      temporaryPassword: dto.email ? temporaryPassword : null,
+      temporaryPassword: normalizedEmail ? temporaryPassword : null,
     };
   }
 

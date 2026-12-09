@@ -41,6 +41,7 @@ export async function authenticate(
         isActive: true,
         clientId: true,
         employeeId: true,
+        email: true,
         role: true,
         supervisedRole: true,
       },
@@ -66,7 +67,7 @@ export async function authenticate(
       id: payload.sub,
       tenantId: dbUser.clientId,
       employeeId: dbUser.employeeId ?? payload.employeeId,
-      email: payload.email,
+      email: dbUser.email || payload.email,
       role: dbUser.role,
       supervisedRole: dbUser.supervisedRole ?? null,
     };

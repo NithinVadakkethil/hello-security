@@ -271,19 +271,71 @@ export class AuthService {
       );
     }
 
-    if (data.email !== user.email) {
-      const existing = await authRepository.findUserByEmail(data.email);
-      if (existing) {
-        throw new AppError(
-          HttpStatus.CONFLICT,
-          ErrorCodes.VALIDATION_ERROR,
-          'A user with this email already exists.',
-        );
-      }
+    const normalizedEmail = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!normalizedEmail || !emailRegex.test(normalizedEmail)) {
+      throw new AppError(
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+        'Please enter a valid email address.',
+      );
     }
 
-    const updated = await authRepository.updateUser(userId, {
-      email: data.email,
+    let linkedEmployeeId: string | null = user.employeeId || null;
+    if (!linkedEmployeeId) {
+      const empByRel = await prisma.employee.findFirst({
+        where: { user: { id: userId } },
+        select: { id: true },
+      });
+      linkedEmployeeId = empByRel?.id || null;
+    }
+
+    const existingUser = await prisma.user.findFirst({
+      where: {
+        email: { equals: normalizedEmail, mode: 'insensitive' },
+        id: { not: userId },
+      },
+      select: { id: true },
+    });
+    if (existingUser) {
+      throw new AppError(
+        HttpStatus.CONFLICT,
+        ErrorCodes.VALIDATION_ERROR,
+        'A user with this email already exists.',
+      );
+    }
+
+    const existingEmployee = await prisma.employee.findFirst({
+      where: {
+        email: { equals: normalizedEmail, mode: 'insensitive' },
+        ...(linkedEmployeeId ? { id: { not: linkedEmployeeId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (existingEmployee) {
+      throw new AppError(
+        HttpStatus.CONFLICT,
+        ErrorCodes.VALIDATION_ERROR,
+        'This email address is already registered to another employee.',
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (linkedEmployeeId) {
+        await tx.employee.update({
+          where: { id: linkedEmployeeId },
+          data: { email: normalizedEmail },
+        });
+      }
+
+      return tx.user.update({
+        where: { id: userId },
+        data: { email: normalizedEmail },
+        include: {
+          client: true,
+          employee: true,
+        },
+      });
     });
 
     const { password, ...safeUser } = updated;

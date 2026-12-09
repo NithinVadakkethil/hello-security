@@ -38,6 +38,9 @@ export interface CompletedPatrolSessionsTableProps {
   showEmployeeColumn?: boolean;
   showSiteColumn?: boolean;
   showComplianceColumn?: boolean;
+  checkpointColumnsMode?: 'stacked' | 'split';
+  endTimeLabel?: string;
+  actionsLabel?: string;
   isLoading?: boolean;
   clientId: string;
   onViewReport: (patrolId: string) => void;
@@ -101,6 +104,9 @@ export default function CompletedPatrolSessionsTable({
   showEmployeeColumn = true,
   showSiteColumn = false,
   showComplianceColumn = false,
+  checkpointColumnsMode = 'stacked',
+  endTimeLabel = 'Completion Time',
+  actionsLabel = 'Action',
   isLoading = false,
   clientId,
   onViewReport,
@@ -244,7 +250,7 @@ export default function CompletedPatrolSessionsTable({
       },
       {
         key: 'endTime',
-        label: 'Completion Time',
+        label: endTimeLabel,
         render: (row: CompletedPatrolRow) => (
           <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
             {row.endTimeFormatted}
@@ -261,7 +267,76 @@ export default function CompletedPatrolSessionsTable({
           </span>
         ),
       },
-      {
+    );
+
+    if (checkpointColumnsMode === 'split') {
+      cols.push(
+        {
+          key: 'totalCheckpoints',
+          label: 'Total',
+          render: (row: CompletedPatrolRow) => (
+            <strong style={{ color: 'var(--text-primary)', fontSize: '0.85rem' }}>
+              {row.totalCheckpoints}
+            </strong>
+          ),
+        },
+        {
+          key: 'scannedCheckpoints',
+          label: 'Scanned',
+          render: (row: CompletedPatrolRow) => (
+            <strong style={{ color: '#16a34a', fontSize: '0.85rem' }}>
+              {row.scannedCheckpoints}
+            </strong>
+          ),
+        },
+        {
+          key: 'missedCheckpoints',
+          label: 'Missed',
+          render: (row: CompletedPatrolRow) => {
+            const missed =
+              row.missedCheckpoints !== undefined
+                ? row.missedCheckpoints
+                : Math.max(0, (row.totalCheckpoints || 0) - (row.scannedCheckpoints || 0));
+
+            return missed > 0 && onOpenMissedModal ? (
+              <button
+                type="button"
+                onClick={() => onOpenMissedModal(row.id, row.patrolCode)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '2px 8px',
+                  borderRadius: '4px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  color: '#dc2626',
+                  backgroundColor: 'rgba(220, 38, 38, 0.1)',
+                  border: '1px solid rgba(220, 38, 38, 0.25)',
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: '2px',
+                }}
+                title={`View ${missed} missed checkpoint(s) for ${row.patrolCode}`}
+                aria-label={`View ${missed} missed checkpoint(s) for ${row.patrolCode}`}
+              >
+                {missed}
+              </button>
+            ) : (
+              <span
+                style={{
+                  fontWeight: 600,
+                  color: missed > 0 ? '#dc2626' : 'var(--text-muted)',
+                  fontSize: '0.85rem',
+                }}
+              >
+                {missed}
+              </span>
+            );
+          },
+        },
+      );
+    } else {
+      cols.push({
         key: 'checkpoints',
         label: 'Checkpoints',
         render: (row: CompletedPatrolRow) => {
@@ -312,8 +387,8 @@ export default function CompletedPatrolSessionsTable({
             </div>
           );
         },
-      },
-    );
+      });
+    }
 
     if (showComplianceColumn) {
       cols.push({
@@ -355,7 +430,7 @@ export default function CompletedPatrolSessionsTable({
       },
       {
         key: 'actions',
-        label: 'Action',
+        label: actionsLabel,
         render: (row: CompletedPatrolRow) => (
           <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
             <button
@@ -390,7 +465,17 @@ export default function CompletedPatrolSessionsTable({
     );
 
     return cols;
-  }, [showEmployeeColumn, showSiteColumn, onViewReport, onDownloadPdf, onOpenMissedModal]);
+  }, [
+    showEmployeeColumn,
+    showSiteColumn,
+    showComplianceColumn,
+    checkpointColumnsMode,
+    endTimeLabel,
+    actionsLabel,
+    onViewReport,
+    onDownloadPdf,
+    onOpenMissedModal,
+  ]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

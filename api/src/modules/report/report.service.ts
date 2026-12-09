@@ -355,7 +355,7 @@ export class ReportService {
         (!session.assignment?.patrolRoute &&
           (session.assignment?.assignmentGates?.length || 0) > 0);
 
-      const scannedGateIds = (session.checkpoints || [])
+      const scannedGateIds: string[] = (session.checkpoints || [])
         .map((cp: any) => cp.gateId)
         .filter(Boolean);
 
@@ -387,7 +387,7 @@ export class ReportService {
       const totalGates = expectedGatesSet.size;
 
       const scannedAssignedCount = new Set(
-        scannedGateIds.filter((id) => expectedGatesSet.has(id)),
+        scannedGateIds.filter((id: string) => expectedGatesSet.has(id)),
       ).size;
 
       const scannedCount = isManager

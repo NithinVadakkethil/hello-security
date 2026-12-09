@@ -63,21 +63,31 @@ export default function ProfilePage() {
 
   // Mutations
   const updateProfileMutation = useMutation({
-    mutationFn: (values: ProfileValues) => apiClient.patch('/auth/profile', values),
+    mutationFn: (values: ProfileValues) =>
+      apiClient.patch('/auth/profile', {
+        email: values.email.trim().toLowerCase(),
+      }),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['employee'] });
       toast.success('Profile details updated successfully!');
-      
-      // Update store user email
-      if (storeUser && res.data?.data) {
+
+      const updated = res?.data?.data || res?.data;
+      if (storeUser && updated?.email) {
         setAuth({
           ...storeUser,
-          email: res.data.data.email,
+          email: updated.email,
         });
       }
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Failed to update profile.');
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error?.message ||
+        'Failed to update profile.';
+      toast.error(msg);
     },
   });
 

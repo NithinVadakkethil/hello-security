@@ -48,6 +48,7 @@ export interface MissedCheckpointsModalProps {
   patrolId: string | null;
   patrolCode?: string | null;
   clientId: string | null;
+  endpointBase?: 'central-manager' | 'reports';
 }
 
 export default function MissedCheckpointsModal({
@@ -56,20 +57,24 @@ export default function MissedCheckpointsModal({
   patrolId,
   patrolCode,
   clientId,
+  endpointBase = 'central-manager',
 }: MissedCheckpointsModalProps) {
   const [data, setData] = useState<MissedCheckpointsData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchMissedDetails = useCallback(async () => {
-    if (!patrolId || !clientId) return;
+    if (!patrolId) return;
+    if (endpointBase === 'central-manager' && !clientId) return;
     setIsLoading(true);
     setError(null);
 
     try {
-      const res: any = await apiClient.get(
-        `/central-manager/reports/${patrolId}/missed-checkpoints?clientId=${clientId}`,
-      );
+      const endpoint =
+        endpointBase === 'reports'
+          ? `/reports/inspections/${patrolId}/missed-checkpoints`
+          : `/central-manager/reports/${patrolId}/missed-checkpoints?clientId=${clientId}`;
+      const res: any = await apiClient.get(endpoint);
       const resData = res?.data || res;
       setData(resData);
     } catch (err: any) {
@@ -81,7 +86,7 @@ export default function MissedCheckpointsModal({
     } finally {
       setIsLoading(false);
     }
-  }, [patrolId, clientId]);
+  }, [patrolId, clientId, endpointBase]);
 
   useEffect(() => {
     if (isOpen && patrolId) {

@@ -41,6 +41,13 @@ interface User {
     id: string;
     companyName: string;
   } | null;
+  employee?: {
+    id: string;
+    employeeNumber: string;
+    firstName: string;
+    lastName?: string | null;
+    email?: string | null;
+  } | null;
 }
 
 // Zod schemas
@@ -223,14 +230,35 @@ export default function UsersPage() {
 
   const editUserMutation = useMutation({
     mutationFn: ({ id, values }: { id: string; values: EditValues }) =>
-      apiClient.patch(`/users/${id}`, values),
-    onSuccess: () => {
+      apiClient.patch(`/users/${id}`, {
+        ...values,
+        email: values.email.trim().toLowerCase(),
+      }),
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['employee'] });
+      queryClient.invalidateQueries({ queryKey: ['central-employees'] });
+      queryClient.invalidateQueries({ queryKey: ['attendance'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+
+      const updatedUser = res?.data;
+      if (currentUser && updatedUser?.id && updatedUser.id === currentUser.id && updatedUser.email) {
+        useAuthStore.getState().setAuth({
+          ...currentUser,
+          email: updatedUser.email,
+        });
+      }
+
       toast.success('User updated successfully!');
       setEditUserId(null);
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Failed to update user.');
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error?.message ||
+        'Failed to update user.';
+      toast.error(msg);
     },
   });
 
@@ -282,7 +310,21 @@ export default function UsersPage() {
   };
 
   const columns = [
-    { key: 'email', label: 'Email', sortable: true },
+    {
+      key: 'email',
+      label: 'Email',
+      sortable: true,
+      render: (row: User) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ fontWeight: 500 }}>{row.email}</span>
+          {row.employee && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              {`${row.employee.firstName || ''} ${row.employee.lastName || ''}`.trim()} · {row.employee.employeeNumber}
+            </span>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'role',
       label: 'Role',
@@ -406,7 +448,7 @@ export default function UsersPage() {
               setSearch(val);
               setPage(1);
             }}
-            placeholder="Search users by email..."
+            placeholder="Search users by email or employee..."
           />
 
           <select

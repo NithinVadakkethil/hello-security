@@ -12,7 +12,11 @@ import {
 import { extractPatrolObservations } from '../common/utils/observation-metadata.util';
 import { logger } from '../common/logger/logger';
 import { redisConfig } from '../config/redis.config';
-import { COMPLETED_PATROL_QUEUE_NAME } from '../common/queue/notification-queue.service';
+import {
+  COMPLETED_PATROL_QUEUE_NAME,
+  SHIFT_COMPLETION_QUEUE_NAME,
+} from '../common/queue/notification-queue.service';
+import { shiftCompletionEmailService } from '../modules/attendance/shift-completion-email.service';
 import { generateReportDownloadToken } from '../common/auth/report-token';
 import { formatPatrolTime } from '../common/utils/date-formatter.util';
 
@@ -442,6 +446,27 @@ export function startNotificationWorker() {
       });
 
       logger.info(`👷 Notification Worker listening on queue: ${COMPLETED_PATROL_QUEUE_NAME}`);
+
+      const shiftCompletionWorker = new Worker(
+        SHIFT_COMPLETION_QUEUE_NAME,
+        async (job: Job) => {
+          await shiftCompletionEmailService.processShiftCompletionJob(job.data);
+        },
+        {
+          connection: redisConnection as any,
+          concurrency: 5,
+        },
+      );
+
+      shiftCompletionWorker.on('completed', (job: Job) => {
+        logger.info(`🎉 Shift completion email BullMQ Job ${job.id} completed`);
+      });
+
+      shiftCompletionWorker.on('failed', (job: Job | undefined, err: Error) => {
+        logger.error(`💥 Shift completion email BullMQ Job ${job?.id} failed: ${err.message}`);
+      });
+
+      logger.info(`👷 Notification Worker listening on queue: ${SHIFT_COMPLETION_QUEUE_NAME}`);
     }
   } catch (err: any) {
     logger.warn(`⚠️ Could not start BullMQ worker: ${err.message}`);

@@ -8,6 +8,7 @@ import { formatPatrolDateTime } from '../../common/utils/date-formatter.util';
 import { prisma } from '../../database/prisma';
 import { attendanceReportService, AttendanceReportMetadata } from './attendance-report.service';
 import { notificationService } from '../notification/notification.service';
+import { shiftCompletionEmailService } from './shift-completion-email.service';
 import {
   AttendanceFilterQueryDto,
   AttendanceListResponseDto,
@@ -1185,6 +1186,12 @@ export class AttendanceService {
       });
     } catch (err: any) {
       console.error(`Failed to create check-out notification: ${err.message}`);
+    }
+
+    try {
+      await shiftCompletionEmailService.scheduleAfterCheckOut(attendanceRecord);
+    } catch (err: any) {
+      logger.warn(`Failed to schedule delayed shift completion email for attendance ${attendanceRecord.id}: ${err.message}`);
     }
 
     const effectiveDateStr = attendanceRecord.attendanceDate.toISOString().split('T')[0];
