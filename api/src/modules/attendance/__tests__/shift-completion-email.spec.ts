@@ -3,6 +3,7 @@ import { prisma } from '../../../database/prisma';
 import { notificationQueueService } from '../../../common/queue/notification-queue.service';
 import { clientNotificationRepository } from '../../client-notification/client-notification.repository';
 import { emailProvider } from '../../../common/email/SmtpEmailProvider';
+import { buildShiftCompletionEmailHtml } from '../../../common/email/templates/shift-completion.template';
 import { attendanceService } from '../attendance.service';
 import {
   DEFAULT_SHIFT_COMPLETION_EMAIL_DELAY_MS,
@@ -413,19 +414,36 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
     // Must send to global + SECURITY, NOT CLEANER
     expect(emailProvider.send).toHaveBeenCalledTimes(2);
 
+    const emailData = await shiftCompletionEmailService.buildShiftCompletionEmailData(
+      mockAttendance as any,
+      dueAt,
+    );
+    expect(emailData.mandatorySummary.scheduled).toBe(2);
+    expect(emailData.mandatorySummary.completed).toBe(1);
+    expect(emailData.mandatorySummary.missed).toBe(1);
+    expect(emailData.mandatorySummary.compliancePct).toBe(50);
+    // Respects employee-specific mandatory patrol timings (23:00 and 05:00 present; 02:00 excluded)
+    expect(emailData.mandatorySummary.items.map((item) => item.requiredTime)).toEqual([
+      '23:00',
+      '05:00',
+    ]);
+    expect(emailData.patrolsSummary.sessions[0].patrolCode).toBe('PATROL-SESSION-001007');
+    expect(emailData.patrolsSummary.assignedRoutes).toContain('Technical Check Roof Top');
+
     const html = (emailProvider.send as jest.Mock).mock.calls[0][0].html as string;
+    expect(html).toContain('Shift Completion Summary');
+    expect(html).toContain('Patrol &amp; Compliance Overview');
     expect(html).toContain('Ikramul Haque (EMP-000011)');
     expect(html).toContain('RT 11 - Cleopatra Tower');
     expect(html).toContain('Security - Night (22:00 - 07:00)');
-    expect(html).toContain('PATROL-SESSION-001007');
-    expect(html).toContain('Technical Check Roof Top');
-    // Respects employee-specific mandatory patrol timings (23:00 and 05:00 present; 02:00 excluded)
-    expect(html).toContain('23:00');
-    expect(html).toContain('05:00');
-    expect(html).not.toContain('02:00');
-    // Shows 1 Completed, 1 Missed, 2 Scheduled (50%)
-    expect(html).toContain('MISSED');
+    expect(html).toContain('1 Completed · 0 Incomplete');
     expect(html).toContain('(50%)');
+    // Detailed route chips, schedule table, session breakdown, issues, and CTA are removed
+    expect(html).not.toContain('Assigned Patrol Routes / Targets');
+    expect(html).not.toContain('Assigned Mandatory Patrol Schedules');
+    expect(html).not.toContain('Patrol Sessions During Shift');
+    expect(html).not.toContain('PATROL-SESSION-001007');
+    expect(html).not.toContain('Technical Check Roof Top');
     // Overnight session window spanned across midnight cleanly
     const bounds = resolveShiftWindowBoundsForAttendance({
       attendanceDate: new Date('2026-12-07T00:00:00.000Z'),
@@ -613,5 +631,119 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
 
     expect(res.status).toBe('NOT_DUE_YET');
     expect(emailProvider.send).not.toHaveBeenCalled();
+  });
+
+  it('Renders only Shift Completion Summary and Patrol & Compliance Overview in simplified shift email HTML', () => {
+    const html = buildShiftCompletionEmailHtml({
+      officerName: 'Ikramul Haque',
+      employeeId: 'EMP-000011',
+      officerRole: 'Security Guard',
+      siteName: 'RT 11 - Cleopatra Tower',
+      shiftName: 'Security - Night (22:00 - 07:00)',
+      shiftDateFormatted: '7 Dec 2026',
+      shiftStartAtFormatted: '10:00:00 PM',
+      shiftCompletedAtFormatted: '07:00:00 AM',
+      shiftDurationFormatted: '9 hr 0 min',
+      reportScheduledForFormatted: '08:00:00 AM',
+      timeZone: 'Asia/Dubai',
+      mandatorySummary: {
+        scheduled: 39,
+        completed: 35,
+        missed: 4,
+        incomplete: 0,
+        compliancePct: 90,
+        items: [
+          {
+            sequence: 1,
+            requiredTime: '23:00',
+            windowLabel: '22:45 - 23:15',
+            status: 'COMPLETED',
+            completedAt: '11:05:00 PM',
+            patrolCode: 'PATROL-SESSION-001007',
+          },
+        ],
+      },
+      patrolsSummary: {
+        assignedRoutes: ['Route Alpha Roof Top', 'Route Beta Basement'],
+        assignedRoutesCount: 39,
+        completedPatrolsCount: 35,
+        incompletePatrolsCount: 1,
+        totalCheckpoints: 120,
+        scannedCheckpoints: 114,
+        missedCheckpoints: 6,
+        compliancePct: 95,
+        overallStatus: 'COMPLETED',
+        sessions: [
+          {
+            patrolCode: 'PATROL-SESSION-001007',
+            routeName: 'Route Alpha Roof Top',
+            startedAt: '11:00 PM',
+            completedAt: '11:05 PM',
+            durationFormatted: '5 min',
+            scannedCount: 4,
+            totalCount: 4,
+            missedCount: 0,
+            compliancePct: 100,
+            status: 'COMPLETED',
+            observationsCount: 1,
+            reportDownloadUrl: 'https://example.com/report.pdf',
+            webAppReportsUrl: 'https://example.com/reports',
+          },
+        ],
+      },
+      issues: [
+        {
+          source: 'SNAG',
+          title: 'Broken Door Closer',
+          description: 'Door does not latch properly',
+          severity: 'HIGH',
+          reportedAt: '11:03 PM',
+          routeName: 'Route Alpha Roof Top',
+        },
+      ],
+      webAppReportsUrl: 'https://example.com/reports',
+    });
+
+    // Header & branding
+    expect(html).toContain('Hello Orbit');
+    expect(html).toContain('CONSOLIDATED EMPLOYEE SHIFT REPORT');
+    expect(html).toContain('Powered by Atlabs');
+
+    // Kept Section A: Shift Completion Summary
+    expect(html).toContain('Shift Completion Summary');
+    expect(html).toContain('Ikramul Haque (EMP-000011)');
+    expect(html).toContain('Security Guard');
+    expect(html).toContain('RT 11 - Cleopatra Tower');
+    expect(html).toContain('Security - Night (22:00 - 07:00)');
+    expect(html).toContain('7 Dec 2026');
+    expect(html).toContain('10:00:00 PM');
+    expect(html).toContain('07:00:00 AM');
+    expect(html).toContain('9 hr 0 min');
+    expect(html).toContain('08:00:00 AM (Asia/Dubai)');
+
+    // Kept Section B: Patrol & Compliance Overview (including Mandatory Patrols summary row)
+    expect(html).toContain('Patrol &amp; Compliance Overview');
+    expect(html).toContain('Patrol Completion Status');
+    expect(html).toContain('Patrol Sessions (Completed / Incomplete)');
+    expect(html).toContain('35 Completed · 1 Incomplete');
+    expect(html).toContain('Checkpoints (Total / Scanned / Missed)');
+    expect(html).toContain('120 / 114 / 6');
+    expect(html).toContain('Checkpoint Compliance');
+    expect(html).toContain('95%');
+    expect(html).toContain('Mandatory Patrols (Completed / Missed / Scheduled)');
+    expect(html).toContain('/ 39 (90%)');
+
+    // Removed detailed sections
+    expect(html).not.toContain('Assigned Patrol Routes / Targets');
+    expect(html).not.toContain('Route Alpha Roof Top');
+    expect(html).not.toContain('Route Beta Basement');
+    expect(html).not.toContain('Assigned Mandatory Patrol Schedules');
+    expect(html).not.toContain('22:45 - 23:15');
+    expect(html).not.toContain('11:05:00 PM');
+    expect(html).not.toContain('Patrol Sessions During Shift');
+    expect(html).not.toContain('PATROL-SESSION-001007');
+    expect(html).not.toContain('Recorded Issues, Observations &amp; Snags');
+    expect(html).not.toContain('Broken Door Closer');
+    expect(html).not.toContain('Open Reports &amp; Analytics');
   });
 });
