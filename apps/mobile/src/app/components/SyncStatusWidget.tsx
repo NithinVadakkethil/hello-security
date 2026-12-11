@@ -21,6 +21,23 @@ export function SyncStatusWidget() {
   const failedItems = queue.filter((m) => m.status === 'failed');
   const pendingCount = queue.filter((m) => m.status === 'pending').length;
   const syncingCount = queue.filter((m) => m.status === 'syncing').length;
+  const waitingItem = queue.find((m) => m.lastError && (m.status === 'pending' || m.status === 'retry_wait'));
+
+  const getStatusText = () => {
+    if (!isConnected) return 'Offline Mode';
+    if (isSyncing) return `Syncing Data (${syncingCount > 0 ? syncingCount : 1} active)...`;
+    if (failedItems.length > 0) return 'Sync Issue: Attention Required';
+    if (pendingCount > 0) return `Sync Engine: Online (${pendingCount} Pending)`;
+    return 'All Data Synchronized';
+  };
+
+  const getStatusColor = () => {
+    if (!isConnected) return colors.warning;
+    if (isSyncing) return colors.primary;
+    if (failedItems.length > 0) return colors.danger;
+    if (pendingCount > 0) return colors.success;
+    return colors.success;
+  };
 
   const handleForceSync = () => {
     if (!isAuthenticated || isAuthLoading) {
@@ -52,10 +69,17 @@ export function SyncStatusWidget() {
     <Card style={[styles.container, { borderColor: isConnected ? colors.border : colors.warning }]}>
       <View style={styles.header}>
         <View style={styles.statusRow}>
-          <View style={[styles.dot, { backgroundColor: isConnected ? colors.success : colors.warning }]} />
-          <Text style={[styles.statusText, { color: colors.text }]}>
-            {isConnected ? 'Sync Engine: Online' : 'Sync Engine: Offline'}
-          </Text>
+          <View style={[styles.dot, { backgroundColor: getStatusColor() }]} />
+          <View>
+            <Text style={[styles.statusText, { color: colors.text }]}>
+              {getStatusText()}
+            </Text>
+            {!isConnected && (
+              <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                Changes will sync when connection is restored
+              </Text>
+            )}
+          </View>
         </View>
 
         {queue.length > 0 && !isSyncing && (
@@ -78,6 +102,11 @@ export function SyncStatusWidget() {
           {lastSyncTime && (
             <Text style={[styles.timeText, { color: colors.textSecondary }]}>
               Last Sync: {new Date(lastSyncTime).toLocaleTimeString()}
+            </Text>
+          )}
+          {waitingItem?.lastError && (
+            <Text style={{ fontSize: 11, color: colors.warning, marginTop: 4 }}>
+              Status: {waitingItem.lastError}
             </Text>
           )}
         </View>

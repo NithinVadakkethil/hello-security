@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Eye, Plus, ToggleLeft, ToggleRight } from 'lucide-react';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { z } from 'zod';
@@ -19,6 +19,10 @@ import SearchBar from '../../components/ui/SearchBar';
 import StatusChip from '../../components/ui/StatusChip';
 import { apiClient } from '../../lib/axios';
 import { ApiResponse } from '../../types/api';
+import {
+  EmployeeMandatoryPatrolsSection,
+  ShiftMandatoryPatrolOption,
+} from './components/MandatoryPatrolTimingsSelector';
 
 interface Employee {
   id: string;
@@ -76,6 +80,7 @@ interface Shift {
   startTime: string;
   endTime: string;
   isActive: boolean;
+  mandatoryPatrols?: ShiftMandatoryPatrolOption[];
 }
 
 interface PatrolRoute {
@@ -195,8 +200,14 @@ export default function AssignmentsPage() {
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [selectedRouteIds, setSelectedRouteIds] = useState<string[]>([]);
   const [selectedGateIds, setSelectedGateIds] = useState<string[]>([]);
+  const [employeeMandatoryPatrols, setEmployeeMandatoryPatrols] = useState<
+    Record<string, string[]>
+  >({});
+  const [bulkMandatoryPatrolIds, setBulkMandatoryPatrolIds] = useState<string[]>([]);
   const [isRouteDropdownOpen, setIsRouteDropdownOpen] = useState(false);
   const routeDropdownRef = useRef<HTMLDivElement>(null);
+  const prevSiteIdRef = useRef<string>('');
+  const prevShiftIdRef = useRef<string>('');
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -277,17 +288,97 @@ export default function AssignmentsPage() {
     handleSubmit,
     watch,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<AssignmentValues>({
     resolver: zodResolver(assignmentSchema as any),
   });
 
-  const selectedFormSiteId = watch('siteId');
+  const selectedFormSiteId = watch('siteId') || '';
+  const selectedFormShiftId = watch('shiftId') || '';
 
+  const { data: selectedShiftDetailRes, isFetching: isLoadingShiftDetail } = useQuery<
+    ApiResponse<Shift>
+  >({
+    queryKey: ['shift-detail', selectedFormShiftId],
+    queryFn: () => apiClient.get(`/shifts/${selectedFormShiftId}`),
+    enabled: !!selectedFormShiftId,
+  });
+
+  const selectedShiftObj =
+    selectedShiftDetailRes?.data ||
+    activeShifts.find((s) => s.id === selectedFormShiftId) ||
+    null;
+
+  const availableShiftSchedules: ShiftMandatoryPatrolOption[] = useMemo(
+    () =>
+      selectedShiftObj && Array.isArray(selectedShiftObj.mandatoryPatrols)
+        ? selectedShiftObj.mandatoryPatrols
+        : [],
+    [selectedShiftObj],
+  );
+
+  // Clear dependent selections cleanly when Monitored Site changes
   useEffect(() => {
-    setSelectedRouteIds([]);
-    setIsRouteDropdownOpen(false);
-  }, [selectedFormSiteId]);
+    if (prevSiteIdRef.current !== selectedFormSiteId) {
+      prevSiteIdRef.current = selectedFormSiteId;
+      setSelectedRouteIds([]);
+      setSelectedGateIds([]);
+      setIsRouteDropdownOpen(false);
+      setValue('shiftId', '');
+      setEmployeeMandatoryPatrols({});
+      setBulkMandatoryPatrolIds([]);
+    }
+  }, [selectedFormSiteId, setValue]);
+
+  // Clear stale mandatory patrol schedule selections whenever Shift Slot changes
+  useEffect(() => {
+    if (prevShiftIdRef.current !== selectedFormShiftId) {
+      prevShiftIdRef.current = selectedFormShiftId;
+      setEmployeeMandatoryPatrols({});
+      setBulkMandatoryPatrolIds([]);
+    }
+  }, [selectedFormShiftId]);
+
+  // Prune selections for deselected employees while preserving remaining selections
+  useEffect(() => {
+    setEmployeeMandatoryPatrols((prev) => {
+      const next: Record<string, string[]> = {};
+      for (const empId of selectedEmployeeIds) {
+        if (prev[empId]) {
+          next[empId] = prev[empId];
+        }
+      }
+      return next;
+    });
+  }, [selectedEmployeeIds]);
+
+  // Safeguard: never retain schedule IDs that do not belong to the active shift's schedule list
+  useEffect(() => {
+    if (
+      !selectedFormShiftId ||
+      !selectedShiftObj ||
+      selectedShiftObj.id !== selectedFormShiftId ||
+      !Array.isArray(selectedShiftObj.mandatoryPatrols)
+    ) {
+      return;
+    }
+    const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+    setBulkMandatoryPatrolIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+    setEmployeeMandatoryPatrols((prev) => {
+      let changed = false;
+      const next: Record<string, string[]> = {};
+      for (const [empId, ids] of Object.entries(prev)) {
+        const filtered = ids.filter((id) => validIds.has(id));
+        if (filtered.length !== ids.length) changed = true;
+        next[empId] = filtered;
+      }
+      return changed ? next : prev;
+    });
+  }, [selectedFormShiftId, selectedShiftObj, availableShiftSchedules]);
 
   const { data: gatesRes } = useQuery<ApiResponse<GateItem[]>>({
     queryKey: ['gates', selectedFormSiteId, 'active'],
@@ -328,6 +419,23 @@ export default function AssignmentsPage() {
         payload.employeeId = values.employeeId;
       }
 
+      if (availableShiftSchedules.length > 0) {
+        const targetIds =
+          selectedEmployeeIds.length > 0
+            ? selectedEmployeeIds
+            : values.employeeId
+            ? [values.employeeId]
+            : [];
+        const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+        const scheduleMap: Record<string, string[]> = {};
+        for (const empId of targetIds) {
+          scheduleMap[empId] = (employeeMandatoryPatrols[empId] || []).filter((id) =>
+            validIds.has(id),
+          );
+        }
+        payload.employeeMandatoryPatrols = scheduleMap;
+      }
+
       if (assignmentType === 'ROUTE') {
         if (selectedRouteIds.length > 0) {
           payload.patrolRouteIds = selectedRouteIds;
@@ -363,6 +471,8 @@ export default function AssignmentsPage() {
       setSelectedEmployeeIds([]);
       setSelectedRouteIds([]);
       setSelectedGateIds([]);
+      setEmployeeMandatoryPatrols({});
+      setBulkMandatoryPatrolIds([]);
     },
     onError: (err: any) => {
       toast.error(
@@ -372,10 +482,14 @@ export default function AssignmentsPage() {
   });
 
   const handleOpenAdd = () => {
+    prevSiteIdRef.current = '';
+    prevShiftIdRef.current = '';
     setAssignmentType('ROUTE');
     setSelectedEmployeeIds([]);
     setSelectedRouteIds([]);
     setSelectedGateIds([]);
+    setEmployeeMandatoryPatrols({});
+    setBulkMandatoryPatrolIds([]);
     setIsRouteDropdownOpen(false);
     reset({
       employeeId: '',
@@ -389,10 +503,37 @@ export default function AssignmentsPage() {
   };
 
   const onSubmit = (values: AssignmentValues) => {
-    if (selectedEmployeeIds.length === 0 && !values.employeeId) {
+    const targetEmpIds =
+      selectedEmployeeIds.length > 0
+        ? selectedEmployeeIds
+        : values.employeeId
+        ? [values.employeeId]
+        : [];
+
+    if (targetEmpIds.length === 0) {
       toast.error('Please select at least one staff member.');
       return;
     }
+
+    if (availableShiftSchedules.length > 0) {
+      const validIds = new Set(availableShiftSchedules.map((s) => s.id));
+      for (const empId of targetEmpIds) {
+        const chosen = (employeeMandatoryPatrols[empId] || []).filter((id) =>
+          validIds.has(id),
+        );
+        if (chosen.length === 0) {
+          const emp = activeEmployees.find((e) => e.id === empId);
+          const empName = emp
+            ? `${emp.firstName} ${emp.lastName || ''}`.trim()
+            : 'selected employee';
+          toast.error(
+            `Please select at least one mandatory patrol timing for ${empName}.`,
+          );
+          return;
+        }
+      }
+    }
+
     if (
       assignmentType === 'ROUTE' &&
       selectedRouteIds.length === 0 &&
@@ -912,6 +1053,7 @@ export default function AssignmentsPage() {
           setIsRouteDropdownOpen(false);
         }}
         title="Assign Guard Staff"
+        maxWidth="680px"
       >
         <form
           onSubmit={handleSubmit(onSubmit)}
@@ -1076,6 +1218,40 @@ export default function AssignmentsPage() {
               {...register('shiftId')}
             />
           </div>
+
+          {/* SELECT MANDATORY PATROL TIMINGS (EMPLOYEE-SPECIFIC) */}
+          <EmployeeMandatoryPatrolsSection
+            shiftId={selectedFormShiftId}
+            shiftSchedules={availableShiftSchedules}
+            isLoadingShift={isLoadingShiftDetail && !selectedShiftObj}
+            selectedEmployees={selectedEmployeeIds
+              .map((empId) => activeEmployees.find((e) => e.id === empId))
+              .filter(Boolean)
+              .map((emp) => ({
+                id: emp!.id,
+                name: `${emp!.firstName} ${emp!.lastName || ''}`.trim(),
+                code: emp!.employeeNumber,
+              }))}
+            employeeSelections={employeeMandatoryPatrols}
+            onEmployeeSelectionChange={(empId, configIds) =>
+              setEmployeeMandatoryPatrols((prev) => ({
+                ...prev,
+                [empId]: configIds,
+              }))
+            }
+            bulkSelectedIds={bulkMandatoryPatrolIds}
+            onBulkSelectionChange={setBulkMandatoryPatrolIds}
+            onApplyBulkToAll={(configIds) => {
+              setEmployeeMandatoryPatrols((prev) => {
+                const next = { ...prev };
+                for (const empId of selectedEmployeeIds) {
+                  next[empId] = [...configIds];
+                }
+                return next;
+              });
+              toast.success('Applied selected timings to all selected employees.');
+            }}
+          />
 
           {/* TARGET SELECTION: ROUTE OR DIRECT GATES */}
           {assignmentType === 'ROUTE' ? (

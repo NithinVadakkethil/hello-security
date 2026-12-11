@@ -9,16 +9,6 @@ export async function resolveEmployeeId(user: CurrentUser): Promise<string> {
     return user.employeeId;
   }
 
-  if (user.email) {
-    const empByEmail = await prisma.employee.findFirst({
-      where: { email: user.email },
-      select: { id: true },
-    });
-    if (empByEmail) {
-      return empByEmail.id;
-    }
-  }
-
   const empByUserId = await prisma.employee.findFirst({
     where: { user: { id: user.id } },
     select: { id: true },
@@ -26,6 +16,16 @@ export async function resolveEmployeeId(user: CurrentUser): Promise<string> {
 
   if (empByUserId) {
     return empByUserId.id;
+  }
+
+  if (user.email) {
+    const empByEmail = await prisma.employee.findFirst({
+      where: { email: { equals: user.email.trim(), mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (empByEmail) {
+      return empByEmail.id;
+    }
   }
 
   throw new AppError(

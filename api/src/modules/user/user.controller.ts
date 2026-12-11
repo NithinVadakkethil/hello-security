@@ -87,15 +87,27 @@ export class UserController {
       const currentUser = req.user as any;
       const user = await userService.getById(req.params.id as string);
 
-      if (currentUser.role === UserRole.CLIENT_ADMIN && user.clientId !== currentUser.tenantId) {
-        throw new AppError(
-          HttpStatus.FORBIDDEN,
-          ErrorCodes.FORBIDDEN,
-          'Access denied.',
-        );
+      if (currentUser.role === UserRole.CLIENT_ADMIN) {
+        if (user.clientId !== currentUser.tenantId) {
+          throw new AppError(
+            HttpStatus.FORBIDDEN,
+            ErrorCodes.FORBIDDEN,
+            'Access denied.',
+          );
+        }
+        if (req.body?.role === UserRole.SUPER_ADMIN) {
+          throw new AppError(
+            HttpStatus.FORBIDDEN,
+            ErrorCodes.FORBIDDEN,
+            'Cannot elevate user to Super Admin.',
+          );
+        }
       }
 
-      const result = await userService.update(req.params.id as string, req.body);
+      const result = await userService.update(req.params.id as string, {
+        email: req.body?.email,
+        role: req.body?.role,
+      });
       return res.json({
         success: true,
         data: result,
