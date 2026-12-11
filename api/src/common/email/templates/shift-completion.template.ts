@@ -7,6 +7,13 @@ export interface ShiftMandatoryPatrolEmailItem {
   patrolCode?: string | null;
 }
 
+export interface ShiftCheckpointEmailItem {
+  name: string;
+  sequence: number;
+  scannedAt?: string;
+  isScanned: boolean;
+}
+
 export interface ShiftPatrolSessionEmailItem {
   patrolCode: string;
   routeName: string;
@@ -19,6 +26,7 @@ export interface ShiftPatrolSessionEmailItem {
   compliancePct: number;
   status: string;
   observationsCount: number;
+  checkpoints?: ShiftCheckpointEmailItem[];
   reportDownloadUrl?: string;
   webAppReportsUrl?: string;
 }
@@ -80,6 +88,110 @@ function escapeHtml(value: unknown): string {
 }
 
 export function buildShiftCompletionEmailHtml(data: ShiftCompletionEmailData): string {
+  const sessions = data.patrolsSummary.sessions || [];
+  const routeCount = sessions.length;
+
+  const routeBreakdownHtml =
+    routeCount > 0
+      ? sessions
+          .map((sess, idx) => {
+            const checkpoints = sess.checkpoints || [];
+            const checkpointsHtml =
+              checkpoints.length > 0
+                ? `<table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    ${checkpoints
+                      .map((cp) => {
+                        const isCompleted =
+                          cp.isScanned !== false &&
+                          Boolean(cp.scannedAt) &&
+                          cp.scannedAt !== 'Not Scanned';
+                        if (isCompleted) {
+                          return `
+                        <tr>
+                          <td style="padding: 3px 8px 3px 0; color: #334155;">
+                            <span style="color: #16a34a; font-weight: bold; margin-right: 6px;">✓</span><strong>${escapeHtml(cp.name)}</strong>
+                          </td>
+                          <td style="padding: 3px 0; text-align: right; color: #64748b; font-size: 11px; font-weight: 500; white-space: nowrap;">${escapeHtml(cp.scannedAt)}</td>
+                        </tr>`;
+                        }
+                        return `
+                        <tr>
+                          <td style="padding: 3px 8px 3px 0; color: #475569;">
+                            <span style="color: #dc2626; font-weight: bold; margin-right: 6px;">✕</span><span>${escapeHtml(cp.name)}</span>
+                          </td>
+                          <td style="padding: 3px 0; text-align: right; color: #dc2626; font-size: 11px; font-weight: 700; white-space: nowrap;">Not Scanned</td>
+                        </tr>`;
+                      })
+                      .join('')}
+                  </table>`
+                : `<div style="color: #64748b; font-style: italic; font-size: 12px;">No checkpoints recorded for this session.</div>`;
+
+            const hasLinks = Boolean(sess.reportDownloadUrl || sess.webAppReportsUrl);
+            const linksHtml = hasLinks
+              ? `
+              <div style="background: #f8fafc; border-radius: 6px; padding: 8px 12px; margin-bottom: 12px;">
+                <table style="width: 100%; border-collapse: collapse;">
+                  <tr>
+                    <td style="text-align: left; vertical-align: middle;">
+                      ${
+                        sess.reportDownloadUrl
+                          ? `<a href="${escapeHtml(sess.reportDownloadUrl)}" target="_blank" style="color: #2563eb; font-size: 12px; font-weight: 700; text-decoration: none;">📄 Download Report (PDF)</a>`
+                          : ''
+                      }
+                    </td>
+                    <td style="text-align: right; vertical-align: middle;">
+                      ${
+                        sess.webAppReportsUrl
+                          ? `<a href="${escapeHtml(sess.webAppReportsUrl)}" target="_blank" style="color: #475569; font-size: 12px; font-weight: 600; text-decoration: underline;">View in Reports &amp; Analytics →</a>`
+                          : ''
+                      }
+                    </td>
+                  </tr>
+                </table>
+              </div>`
+              : '';
+
+            const isLastCard = idx === routeCount - 1;
+
+            return `
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: ${isLastCard ? '0' : '16px'}; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+              <table style="width: 100%; border-collapse: collapse; border-bottom: 1px solid #f1f5f9; margin-bottom: 10px;">
+                <tr>
+                  <td style="padding: 0 8px 8px 0; font-size: 15px; font-weight: 700; color: #0f172a; vertical-align: middle;">${idx + 1}. ${escapeHtml(sess.routeName)}</td>
+                  <td style="padding: 0 0 8px 0; text-align: right; vertical-align: middle;">
+                    <span style="display: inline-block; font-size: 12px; font-weight: 700; background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 4px; font-family: monospace; white-space: nowrap;">${escapeHtml(sess.patrolCode)}</span>
+                  </td>
+                </tr>
+              </table>
+
+              <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 13px;">
+                <tr>
+                  <td style="color: #64748b; padding: 4px 0;">Checkpoints:</td>
+                  <td style="color: #0f172a; font-weight: 600; text-align: right;">${sess.scannedCount} / ${sess.totalCount}</td>
+                </tr>
+                <tr>
+                  <td style="color: #64748b; padding: 4px 0;">Compliance:</td>
+                  <td style="color: ${sess.compliancePct >= 100 ? '#16a34a' : '#d97706'}; font-weight: 700; text-align: right;">${sess.compliancePct}%</td>
+                </tr>
+                <tr>
+                  <td style="color: #64748b; padding: 4px 0;">Issues / Observations:</td>
+                  <td style="color: ${sess.observationsCount > 0 ? '#e11d48' : '#0f172a'}; font-weight: 600; text-align: right;">${sess.observationsCount}</td>
+                </tr>
+                <tr>
+                  <td style="color: #64748b; padding: 4px 0;">Completed:</td>
+                  <td style="color: #0f172a; text-align: right;">${escapeHtml(sess.completedAt)}</td>
+                </tr>
+              </table>
+
+              ${linksHtml}
+
+              <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">CHECKPOINTS</div>
+              ${checkpointsHtml}
+            </div>`;
+          })
+          .join('')
+      : `<div style="color: #64748b; font-style: italic; font-size: 13px; background: #f8fafc; padding: 14px; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">No patrol sessions were recorded during this shift.</div>`;
+
   return `
 <!DOCTYPE html>
 <html>
@@ -165,6 +277,10 @@ export function buildShiftCompletionEmailHtml(data: ShiftCompletionEmailData): s
           </td>
         </tr>
       </table>
+
+      <!-- Route-by-Route Summary -->
+      <h3 style="font-size: 13px; color: #475569; margin: 22px 0 12px 0; text-transform: uppercase; letter-spacing: 0.5px;">Route Breakdown (${routeCount} ${routeCount === 1 ? 'Route' : 'Routes'})</h3>
+      ${routeBreakdownHtml}
     </div>
 
     <!-- Footer -->

@@ -3,6 +3,7 @@ import { prisma } from '../../../database/prisma';
 import { notificationQueueService } from '../../../common/queue/notification-queue.service';
 import { clientNotificationRepository } from '../../client-notification/client-notification.repository';
 import { emailProvider } from '../../../common/email/SmtpEmailProvider';
+import { verifyReportDownloadToken } from '../../../common/auth/report-token';
 import { buildShiftCompletionEmailHtml } from '../../../common/email/templates/shift-completion.template';
 import { attendanceService } from '../attendance.service';
 import {
@@ -428,22 +429,38 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
       '05:00',
     ]);
     expect(emailData.patrolsSummary.sessions[0].patrolCode).toBe('PATROL-SESSION-001007');
+    expect(emailData.patrolsSummary.sessions[0].checkpoints).toHaveLength(1);
+    expect(emailData.patrolsSummary.sessions[0].checkpoints?.[0].isScanned).toBe(true);
     expect(emailData.patrolsSummary.assignedRoutes).toContain('Technical Check Roof Top');
+
+    const pdfUrl = emailData.patrolsSummary.sessions[0].reportDownloadUrl || '';
+    const tokenMatch = pdfUrl.match(/[?&]token=([^&]+)/);
+    expect(tokenMatch).not.toBeNull();
+    const decodedPdfToken = verifyReportDownloadToken(decodeURIComponent(tokenMatch![1]));
+    expect(decodedPdfToken.patrolSessionId).toBe('ps-1');
+    expect(decodedPdfToken.clientId).toBe(clientId);
 
     const html = (emailProvider.send as jest.Mock).mock.calls[0][0].html as string;
     expect(html).toContain('Shift Completion Summary');
     expect(html).toContain('Patrol &amp; Compliance Overview');
+    expect(html).toContain('Route Breakdown (1 Route)');
     expect(html).toContain('Ikramul Haque (EMP-000011)');
     expect(html).toContain('RT 11 - Cleopatra Tower');
     expect(html).toContain('Security - Night (22:00 - 07:00)');
     expect(html).toContain('1 Completed · 0 Incomplete');
     expect(html).toContain('(50%)');
-    // Detailed route chips, schedule table, session breakdown, issues, and CTA are removed
+    // Actual session Route Breakdown card, checkpoints, and both report links
+    expect(html).toContain('PATROL-SESSION-001007');
+    expect(html).toContain('1. Technical Check Roof Top');
+    expect(html).toContain('CHECKPOINTS');
+    expect(html).toContain('11:21:50 PM');
+    expect(html).toContain('Download Report (PDF)');
+    expect(html).toContain('/reports/public/download-pdf?token=');
+    expect(html).toContain('View in Reports &amp; Analytics');
+    expect(html).toContain('/dashboard/reports?patrolSessionId=ps-1&amp;search=PATROL-SESSION-001007');
+    // Assigned-items sections must NOT appear
     expect(html).not.toContain('Assigned Patrol Routes / Targets');
     expect(html).not.toContain('Assigned Mandatory Patrol Schedules');
-    expect(html).not.toContain('Patrol Sessions During Shift');
-    expect(html).not.toContain('PATROL-SESSION-001007');
-    expect(html).not.toContain('Technical Check Roof Top');
     // Overnight session window spanned across midnight cleanly
     const bounds = resolveShiftWindowBoundsForAttendance({
       attendanceDate: new Date('2026-12-07T00:00:00.000Z'),
@@ -633,7 +650,7 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
     expect(emailProvider.send).not.toHaveBeenCalled();
   });
 
-  it('Renders only Shift Completion Summary and Patrol & Compliance Overview in simplified shift email HTML', () => {
+  it('Renders exactly 3 main sections (Summary, Overview, Route Breakdown with multiple routes, checkpoints, and report links)', () => {
     const html = buildShiftCompletionEmailHtml({
       officerName: 'Ikramul Haque',
       employeeId: 'EMP-000011',
@@ -664,30 +681,53 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
         ],
       },
       patrolsSummary: {
-        assignedRoutes: ['Route Alpha Roof Top', 'Route Beta Basement'],
+        assignedRoutes: ['Unperformed Assigned Route 39', 'Route Alpha Roof Top', 'Route Beta Basement'],
         assignedRoutesCount: 39,
-        completedPatrolsCount: 35,
+        completedPatrolsCount: 1,
         incompletePatrolsCount: 1,
-        totalCheckpoints: 120,
-        scannedCheckpoints: 114,
-        missedCheckpoints: 6,
-        compliancePct: 95,
-        overallStatus: 'COMPLETED',
+        totalCheckpoints: 4,
+        scannedCheckpoints: 3,
+        missedCheckpoints: 1,
+        compliancePct: 75,
+        overallStatus: 'INCOMPLETE',
         sessions: [
           {
             patrolCode: 'PATROL-SESSION-001007',
             routeName: 'Route Alpha Roof Top',
-            startedAt: '11:00 PM',
-            completedAt: '11:05 PM',
+            startedAt: '11:00:00 PM',
+            completedAt: '11:05:00 PM',
             durationFormatted: '5 min',
-            scannedCount: 4,
-            totalCount: 4,
+            scannedCount: 2,
+            totalCount: 2,
             missedCount: 0,
             compliancePct: 100,
             status: 'COMPLETED',
             observationsCount: 1,
-            reportDownloadUrl: 'https://example.com/report.pdf',
-            webAppReportsUrl: 'https://example.com/reports',
+            checkpoints: [
+              { name: 'Roof Door A', sequence: 1, scannedAt: '11:01:00 PM', isScanned: true },
+              { name: 'Chiller Plant B', sequence: 2, scannedAt: '11:04:00 PM', isScanned: true },
+            ],
+            reportDownloadUrl: 'https://orbit.helloentry.com/api/v1/reports/public/download-pdf?token=tok1',
+            webAppReportsUrl: 'https://orbit.helloentry.com/dashboard/reports?patrolSessionId=ps-1007&search=PATROL-SESSION-001007',
+          },
+          {
+            patrolCode: 'PATROL-SESSION-001008',
+            routeName: 'Route Beta Basement',
+            startedAt: '01:00:00 AM',
+            completedAt: '01:10:00 AM',
+            durationFormatted: '10 min',
+            scannedCount: 1,
+            totalCount: 2,
+            missedCount: 1,
+            compliancePct: 50,
+            status: 'INCOMPLETE',
+            observationsCount: 0,
+            checkpoints: [
+              { name: 'Basement Gate 1', sequence: 1, scannedAt: '01:02:00 AM', isScanned: true },
+              { name: 'Basement Pump Room', sequence: 2, scannedAt: 'Not Scanned', isScanned: false },
+            ],
+            reportDownloadUrl: 'https://orbit.helloentry.com/api/v1/reports/public/download-pdf?token=tok2',
+            webAppReportsUrl: 'https://orbit.helloentry.com/dashboard/reports?patrolSessionId=ps-1008&search=PATROL-SESSION-001008',
           },
         ],
       },
@@ -709,8 +749,15 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
     expect(html).toContain('CONSOLIDATED EMPLOYEE SHIFT REPORT');
     expect(html).toContain('Powered by Atlabs');
 
+    // Section order check
+    const summaryIdx = html.indexOf('Shift Completion Summary');
+    const overviewIdx = html.indexOf('Patrol &amp; Compliance Overview');
+    const breakdownIdx = html.indexOf('Route Breakdown (2 Routes)');
+    expect(summaryIdx).toBeGreaterThan(-1);
+    expect(overviewIdx).toBeGreaterThan(summaryIdx);
+    expect(breakdownIdx).toBeGreaterThan(overviewIdx);
+
     // Kept Section A: Shift Completion Summary
-    expect(html).toContain('Shift Completion Summary');
     expect(html).toContain('Ikramul Haque (EMP-000011)');
     expect(html).toContain('Security Guard');
     expect(html).toContain('RT 11 - Cleopatra Tower');
@@ -722,28 +769,184 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
     expect(html).toContain('08:00:00 AM (Asia/Dubai)');
 
     // Kept Section B: Patrol & Compliance Overview (including Mandatory Patrols summary row)
-    expect(html).toContain('Patrol &amp; Compliance Overview');
     expect(html).toContain('Patrol Completion Status');
     expect(html).toContain('Patrol Sessions (Completed / Incomplete)');
-    expect(html).toContain('35 Completed · 1 Incomplete');
+    expect(html).toContain('1 Completed · 1 Incomplete');
     expect(html).toContain('Checkpoints (Total / Scanned / Missed)');
-    expect(html).toContain('120 / 114 / 6');
+    expect(html).toContain('4 / 3 / 1');
     expect(html).toContain('Checkpoint Compliance');
-    expect(html).toContain('95%');
+    expect(html).toContain('75%');
     expect(html).toContain('Mandatory Patrols (Completed / Missed / Scheduled)');
     expect(html).toContain('/ 39 (90%)');
 
-    // Removed detailed sections
+    // Kept Section C: Route Breakdown with both session cards, checkpoint indicators, and both links
+    expect(html).toContain('1. Route Alpha Roof Top');
+    expect(html).toContain('PATROL-SESSION-001007');
+    expect(html).toContain('2 / 2');
+    expect(html).toContain('100%');
+    expect(html).toContain('2. Route Beta Basement');
+    expect(html).toContain('PATROL-SESSION-001008');
+    expect(html).toContain('1 / 2');
+    expect(html).toContain('50%');
+    expect(html).toContain('CHECKPOINTS');
+    expect(html).toContain('✓');
+    expect(html).toContain('Roof Door A');
+    expect(html).toContain('11:01:00 PM');
+    expect(html).toContain('Chiller Plant B');
+    expect(html).toContain('✕');
+    expect(html).toContain('Basement Pump Room');
+    expect(html).toContain('Not Scanned');
+    expect(html).toContain('https://orbit.helloentry.com/api/v1/reports/public/download-pdf?token=tok1');
+    expect(html).toContain('https://orbit.helloentry.com/dashboard/reports?patrolSessionId=ps-1007&amp;search=PATROL-SESSION-001007');
+    expect(html).toContain('https://orbit.helloentry.com/api/v1/reports/public/download-pdf?token=tok2');
+    expect(html).toContain('https://orbit.helloentry.com/dashboard/reports?patrolSessionId=ps-1008&amp;search=PATROL-SESSION-001008');
+
+    // Removed sections & unperformed assigned routes must NOT appear
     expect(html).not.toContain('Assigned Patrol Routes / Targets');
-    expect(html).not.toContain('Route Alpha Roof Top');
-    expect(html).not.toContain('Route Beta Basement');
+    expect(html).not.toContain('Unperformed Assigned Route 39');
     expect(html).not.toContain('Assigned Mandatory Patrol Schedules');
     expect(html).not.toContain('22:45 - 23:15');
-    expect(html).not.toContain('11:05:00 PM');
-    expect(html).not.toContain('Patrol Sessions During Shift');
-    expect(html).not.toContain('PATROL-SESSION-001007');
-    expect(html).not.toContain('Recorded Issues, Observations &amp; Snags');
-    expect(html).not.toContain('Broken Door Closer');
-    expect(html).not.toContain('Open Reports &amp; Analytics');
+  });
+
+  it('Retains NO PATROLS RECORDED status and empty Route Breakdown notice when no sessions occurred', () => {
+    const html = buildShiftCompletionEmailHtml({
+      officerName: 'Guard Two',
+      employeeId: 'EMP-000099',
+      officerRole: 'Security Guard',
+      siteName: 'Site B',
+      shiftName: 'Morning (08:00 - 20:00)',
+      shiftDateFormatted: '10 Dec 2026',
+      shiftStartAtFormatted: '08:00:00 AM',
+      shiftCompletedAtFormatted: '08:00:00 PM',
+      shiftDurationFormatted: '12 hr 0 min',
+      reportScheduledForFormatted: '09:00:00 PM',
+      timeZone: 'Asia/Dubai',
+      mandatorySummary: {
+        scheduled: 1,
+        completed: 0,
+        missed: 1,
+        incomplete: 0,
+        compliancePct: 0,
+        items: [],
+      },
+      patrolsSummary: {
+        assignedRoutes: ['Assigned But Unperformed Route'],
+        assignedRoutesCount: 1,
+        completedPatrolsCount: 0,
+        incompletePatrolsCount: 0,
+        totalCheckpoints: 0,
+        scannedCheckpoints: 0,
+        missedCheckpoints: 0,
+        compliancePct: 0,
+        overallStatus: 'NO PATROLS RECORDED',
+        sessions: [],
+      },
+      issues: [],
+    });
+
+    expect(html).toContain('NO PATROLS RECORDED');
+    expect(html).toContain('Route Breakdown (0 Routes)');
+    expect(html).toContain('No patrol sessions were recorded during this shift.');
+    expect(html).not.toContain('Assigned But Unperformed Route');
+    expect(html).not.toContain('Download Report (PDF)');
+    expect(html).not.toContain('Assigned Patrol Routes / Targets');
+    expect(html).not.toContain('Assigned Mandatory Patrol Schedules');
+  });
+
+  it('Populates scanned and missed checkpoints per actual patrol session in Route Breakdown data', async () => {
+    const checkInAt = new Date('2026-12-10T18:00:00.000Z');
+    const checkOutAt = new Date('2026-12-11T03:00:00.000Z');
+    const dueAt = new Date(checkOutAt.getTime() + 3600000);
+
+    const mockAttendance = {
+      id: 'att-multi-1',
+      clientId,
+      employeeId: 'emp-ikram',
+      assignmentId: 'asg-1',
+      siteId,
+      shiftId,
+      attendanceDate: new Date('2026-12-10T00:00:00.000Z'),
+      checkInAt,
+      checkOutAt,
+      status: 'COMPLETED',
+      employee: { id: 'emp-ikram', firstName: 'Ikramul', lastName: 'Haque', employeeNumber: 'EMP-000011', role: 'SECURITY' },
+      site: { id: siteId, name: 'RT 11 - Cleopatra Tower' },
+      shift: { id: shiftId, name: 'Security - Night', startTime: '22:00', endTime: '07:00', mandatoryPatrolConfigs: [] },
+    };
+
+    (prisma.guardAssignment.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mandatoryPatrolInstance.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.patrolSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'ps-multi-1',
+        patrolCode: 'PATROL-SESSION-002001',
+        status: 'COMPLETED',
+        startedAt: new Date('2026-12-10T19:00:00.000Z'),
+        endedAt: new Date('2026-12-10T19:15:00.000Z'),
+        totalDuration: 900,
+        assignment: {
+          assignmentType: 'ROUTE',
+          patrolRoute: {
+            name: 'Roof Top Route',
+            routeGates: [
+              { gateId: 'g-1', sequence: 1, gate: { id: 'g-1', name: 'Roof Door', isActive: true } },
+              { gateId: 'g-2', sequence: 2, gate: { id: 'g-2', name: 'Water Tank', isActive: true } },
+            ],
+          },
+          assignmentGates: [],
+        },
+        checkpoints: [
+          {
+            id: 'cp-1',
+            gateId: 'g-1',
+            status: 'COMPLETED',
+            scannedAt: new Date('2026-12-10T19:05:12.000Z'), // 11:05:12 PM Dubai
+            gate: { id: 'g-1', name: 'Roof Door', sequence: 1 },
+          },
+        ],
+        incidents: [],
+        snags: [],
+      },
+      {
+        id: 'ps-multi-2',
+        patrolCode: 'PATROL-SESSION-002002',
+        status: 'COMPLETED',
+        startedAt: new Date('2026-12-10T22:00:00.000Z'),
+        endedAt: new Date('2026-12-10T22:05:00.000Z'),
+        totalDuration: 300,
+        assignment: {
+          assignmentType: 'DIRECT_CHECKPOINTS',
+          patrolRoute: null,
+          assignmentGates: [
+            { gateId: 'g-3', sequence: 1, gate: { id: 'g-3', name: 'Main Lobby', isActive: true } },
+          ],
+        },
+        checkpoints: [
+          {
+            id: 'cp-2',
+            gateId: 'g-3',
+            status: 'COMPLETED',
+            scannedAt: new Date('2026-12-10T22:02:00.000Z'), // 02:02:00 AM Dubai
+            gate: { id: 'g-3', name: 'Main Lobby', sequence: 1 },
+          },
+        ],
+        incidents: [],
+        snags: [],
+      },
+    ]);
+
+    const emailData = await shiftCompletionEmailService.buildShiftCompletionEmailData(
+      mockAttendance as any,
+      dueAt,
+    );
+
+    expect(emailData.patrolsSummary.sessions).toHaveLength(2);
+    expect(emailData.patrolsSummary.sessions[0].checkpoints).toEqual([
+      { name: 'Roof Door', sequence: 1, scannedAt: '11:05:12 PM', isScanned: true },
+      { name: 'Water Tank', sequence: 2, scannedAt: 'Not Scanned', isScanned: false },
+    ]);
+    expect(emailData.patrolsSummary.sessions[1].checkpoints).toEqual([
+      { name: 'Main Lobby', sequence: 1, scannedAt: '2:02:00 AM', isScanned: true },
+    ]);
   });
 });

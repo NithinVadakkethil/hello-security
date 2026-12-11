@@ -6,6 +6,7 @@ import { clientNotificationRepository } from '../client-notification/client-noti
 import { emailProvider } from '../../common/email/SmtpEmailProvider';
 import {
   buildShiftCompletionEmailHtml,
+  ShiftCheckpointEmailItem,
   ShiftCompletionEmailData,
   ShiftIssueEmailItem,
   ShiftMandatoryPatrolEmailItem,
@@ -59,6 +60,89 @@ function formatRoleLabel(role?: string | null, designation?: string | null): str
   }
   if (!role) return 'Security Guard';
   return ROLE_LABELS[role.toUpperCase()] || role.replace(/_/g, ' ');
+}
+
+function buildSessionCheckpointsForEmail(
+  sess: any,
+  eligibleItems: any[],
+  timeZone: string,
+): ShiftCheckpointEmailItem[] {
+  const rawCheckpoints: any[] = sess?.checkpoints || [];
+  const validScans = rawCheckpoints.filter(
+    (cp: any) => cp && cp.status !== 'REJECTED' && cp.status !== 'INVALID',
+  );
+
+  const scannedGateMap = new Map<string, { scannedAt: Date | string; gateName?: string }>();
+  for (const cp of validScans) {
+    const gateId = cp.gateId || cp.gate?.id;
+    if (gateId && !scannedGateMap.has(gateId)) {
+      scannedGateMap.set(gateId, {
+        scannedAt: cp.scannedAt,
+        gateName: cp.gate?.name,
+      });
+    }
+  }
+
+  const isDirect =
+    sess?.assignment?.assignmentType === 'DIRECT_CHECKPOINTS' ||
+    (!sess?.assignment?.patrolRoute && (sess?.assignment?.assignmentGates?.length || 0) > 0);
+  const assignedItems: any[] = isDirect
+    ? sess?.assignment?.assignmentGates || []
+    : sess?.assignment?.patrolRoute?.routeGates || [];
+
+  if (assignedItems.length > 0) {
+    const sortedEligible = [...eligibleItems].sort(
+      (a, b) => (a.sequence ?? a.gate?.sequence ?? 0) - (b.sequence ?? b.gate?.sequence ?? 0),
+    );
+    const seenGateIds = new Set<string>();
+    const items: ShiftCheckpointEmailItem[] = [];
+
+    for (const item of sortedEligible) {
+      const gateId = item.gateId || item.gate?.id;
+      if (!gateId || seenGateIds.has(gateId)) continue;
+      seenGateIds.add(gateId);
+
+      const scanInfo = scannedGateMap.get(gateId);
+      const sequence = item.sequence ?? item.gate?.sequence ?? items.length + 1;
+      const name = item.gate?.name || scanInfo?.gateName || `Checkpoint #${items.length + 1}`;
+
+      if (scanInfo) {
+        items.push({
+          name,
+          sequence,
+          scannedAt: formatPatrolTime(scanInfo.scannedAt, timeZone),
+          isScanned: true,
+        });
+      } else {
+        items.push({
+          name,
+          sequence,
+          scannedAt: 'Not Scanned',
+          isScanned: false,
+        });
+      }
+    }
+    return items;
+  }
+
+  // Fallback for ad-hoc / manager sweeps without pre-assigned gates
+  const seenFallbackKeys = new Set<string>();
+  const fallbackItems: ShiftCheckpointEmailItem[] = [];
+  for (let i = 0; i < validScans.length; i++) {
+    const cp = validScans[i];
+    const key = cp.gateId || cp.gate?.id || cp.id || `scan-${i}`;
+    if (seenFallbackKeys.has(key)) continue;
+    seenFallbackKeys.add(key);
+
+    fallbackItems.push({
+      name: cp.gate?.name || `Checkpoint #${fallbackItems.length + 1}`,
+      sequence: cp.gate?.sequence || fallbackItems.length + 1,
+      scannedAt: formatPatrolTime(cp.scannedAt, timeZone),
+      isScanned: true,
+    });
+  }
+
+  return fallbackItems;
 }
 
 /**
@@ -639,6 +723,7 @@ export class ShiftCompletionEmailService {
         compliancePct: metrics.compliancePct,
         status: effectiveStatus,
         observationsCount: observations.length + (sess.incidents?.length || 0) + (sess.snags?.length || 0),
+        checkpoints: buildSessionCheckpointsForEmail(sess, metrics.eligibleItems || [], timeZone),
         reportDownloadUrl: `${baseUrl}/reports/public/download-pdf?token=${token}`,
         webAppReportsUrl: `${webAppBaseUrl}/dashboard/reports?patrolSessionId=${encodeURIComponent(sess.id)}&search=${encodeURIComponent(sess.patrolCode || sess.id)}`,
       };
