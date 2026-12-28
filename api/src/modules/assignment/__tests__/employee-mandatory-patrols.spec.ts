@@ -208,20 +208,40 @@ describe('Employee-Specific Mandatory Patrol Selection — Comprehensive Suite',
       }),
     ).rejects.toThrow(/do not belong to the selected shift/i);
 
-    // 2. Empty selection when shift has mandatory patrols configured
-    await expect(
-      assignmentService.create(clientId, {
-        employeeIds: ['emp-a'],
-        siteId,
-        shiftId,
-        assignmentType: 'ROUTE',
-        patrolRouteIds: [routeId],
-        employeeMandatoryPatrols: {
-          'emp-a': [],
-        },
-        effectiveFrom: new Date('2026-12-07T00:00:00.000Z'),
+    // 2. Explicit empty selection is now allowed (optional mandatory patrols per employee)
+    const createSpy = jest.spyOn(assignmentRepository, 'create').mockImplementation(async (data: any) => ({
+      id: `asg-${data.employeeId}-empty`,
+      ...data,
+      site: mockSite,
+      shift: shift3Patrols,
+      employee: employeesById[data.employeeId],
+      patrolRoute: mockRoute,
+      mandatoryPatrolSelections: [],
+      assignmentGates: [],
+      patrolSessions: [],
+    }));
+    (prisma.guardAssignment.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const emptyRes = await assignmentService.create(clientId, {
+      employeeIds: ['emp-a'],
+      siteId,
+      shiftId,
+      assignmentType: 'ROUTE',
+      patrolRouteIds: [routeId],
+      employeeMandatoryPatrols: {
+        'emp-a': [],
+      },
+      effectiveFrom: new Date('2026-12-07T00:00:00.000Z'),
+    });
+    expect(emptyRes.createdCount).toBe(1);
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        employeeId: 'emp-a',
+        useCustomMandatoryPatrols: true,
+        mandatoryPatrolConfigIds: [],
       }),
-    ).rejects.toThrow(/select at least one mandatory patrol timing/i);
+    );
+    expect(emptyRes.assignments[0].mandatoryPatrols).toEqual([]);
 
     // 3. Cross-tenant employee rejected
     await expect(

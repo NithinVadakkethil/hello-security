@@ -173,6 +173,7 @@ export class AssignmentService {
     // Pre-validate all target employees before creating any assignment records
     const validatedEmployees: any[] = [];
     const perEmployeeConfigIds = new Map<string, string[]>();
+    const perEmployeeHasExplicit = new Map<string, boolean>();
 
     for (const empId of targetEmployeeIds) {
       const employee = await employeeRepository.findById(empId);
@@ -194,7 +195,12 @@ export class AssignmentService {
         );
       }
 
-      if (hasExplicitSelectionPayload) {
+      const empHasExplicit =
+        dto.employeeMandatoryPatrols !== undefined
+          ? Object.prototype.hasOwnProperty.call(dto.employeeMandatoryPatrols, empId)
+          : dto.mandatoryPatrolConfigIds !== undefined;
+
+      if (empHasExplicit && hasExplicitSelectionPayload) {
         const rawForEmp = dto.employeeMandatoryPatrols
           ? dto.employeeMandatoryPatrols[empId]
           : dto.mandatoryPatrolConfigIds;
@@ -211,15 +217,7 @@ export class AssignmentService {
           }
         }
 
-        if (shiftConfigs.length > 0 && uniqueSelected.length === 0) {
-          const empName = `${employee.firstName} ${employee.lastName || ''}`.trim();
-          throw new AppError(
-            HttpStatus.BAD_REQUEST,
-            ErrorCodes.VALIDATION_ERROR,
-            `Please select at least one mandatory patrol timing for ${empName}.`,
-          );
-        }
-
+        perEmployeeHasExplicit.set(empId, true);
         perEmployeeConfigIds.set(empId, uniqueSelected);
       }
 
@@ -337,11 +335,12 @@ export class AssignmentService {
     let createdCount = 0;
     let skippedCount = 0;
     const createdAssignments: any[] = [];
-    const useCustomMandatoryPatrols = hasExplicitSelectionPayload && shiftConfigs.length > 0;
 
     for (const employee of validatedEmployees) {
       const empId = employee.id;
       const empConfigIds = perEmployeeConfigIds.get(empId) || [];
+      const useCustomMandatoryPatrols =
+        Boolean(perEmployeeHasExplicit.get(empId)) && shiftConfigs.length > 0;
 
       if (assignmentType === 'ROUTE') {
         for (const routeId of targetRouteIds) {
@@ -507,14 +506,6 @@ export class AssignmentService {
             'One or more selected mandatory patrol timings do not belong to the selected shift.',
           );
         }
-      }
-
-      if (shiftConfigs.length > 0 && uniqueSelected.length === 0) {
-        throw new AppError(
-          HttpStatus.BAD_REQUEST,
-          ErrorCodes.VALIDATION_ERROR,
-          'At least one mandatory patrol timing must be selected for this shift.',
-        );
       }
 
       updatePayload.useCustomMandatoryPatrols = shiftConfigs.length > 0;

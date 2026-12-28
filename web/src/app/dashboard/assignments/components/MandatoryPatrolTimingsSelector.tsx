@@ -414,7 +414,7 @@ export function EmployeeMandatoryPatrolsSection({
           >
             {selectedEmployees.map((emp) => {
               const selectedForEmp = employeeSelections[emp.id] || [];
-              const missingSelection = selectedForEmp.length === 0;
+              const hasNoneSelected = selectedForEmp.length === 0;
               return (
                 <div
                   key={emp.id}
@@ -426,7 +426,7 @@ export function EmployeeMandatoryPatrolsSection({
                     padding: '8px 10px',
                     borderRadius: '6px',
                     background: 'var(--surface-color)',
-                    border: `1px solid ${missingSelection ? 'rgba(245, 158, 11, 0.45)' : 'var(--border-color)'}`,
+                    border: '1px solid var(--border-color)',
                   }}
                 >
                   <div>
@@ -438,9 +438,9 @@ export function EmployeeMandatoryPatrolsSection({
                         {emp.code}
                       </div>
                     )}
-                    {missingSelection && (
-                      <div style={{ fontSize: '0.71rem', color: '#f59e0b', marginTop: '2px' }}>
-                        Select at least 1 timing
+                    {hasNoneSelected && (
+                      <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        No Mandatory Patrols
                       </div>
                     )}
                   </div>
@@ -449,9 +449,8 @@ export function EmployeeMandatoryPatrolsSection({
                     options={shiftSchedules}
                     selectedIds={selectedForEmp}
                     onChange={(ids) => onEmployeeSelectionChange(emp.id, ids)}
-                    placeholder="-- Select employee timings --"
+                    placeholder="No Mandatory Patrols (Optional)"
                     ariaLabel={`Mandatory patrol timings for ${emp.name}`}
-                    hasError={missingSelection}
                   />
                 </div>
               );

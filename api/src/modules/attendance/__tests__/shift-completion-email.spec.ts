@@ -949,4 +949,47 @@ describe('ShiftCompletionEmailService & Attendance Checkout Trigger', () => {
       { name: 'Main Lobby', sequence: 1, scannedAt: '2:02:00 AM', isScanned: true },
     ]);
   });
+
+  it('Renders Not Required when an employee explicitly has zero mandatory patrols', () => {
+    const html = buildShiftCompletionEmailHtml({
+      officerName: 'Guard Optional',
+      employeeId: 'EMP-000105',
+      officerRole: 'Security Guard',
+      siteName: 'Site C',
+      shiftName: 'Morning (08:00 - 20:00)',
+      shiftDateFormatted: '28 Dec 2026',
+      shiftStartAtFormatted: '08:00:00 AM',
+      shiftCompletedAtFormatted: '08:00:00 PM',
+      shiftDurationFormatted: '12 hr 0 min',
+      reportScheduledForFormatted: '09:00:00 PM',
+      timeZone: 'Asia/Dubai',
+      mandatorySummary: {
+        scheduled: 0,
+        completed: 0,
+        missed: 0,
+        incomplete: 0,
+        compliancePct: 100,
+        items: [],
+      },
+      patrolsSummary: {
+        assignedRoutes: [],
+        assignedRoutesCount: 0,
+        completedPatrolsCount: 0,
+        incompletePatrolsCount: 0,
+        totalCheckpoints: 0,
+        scannedCheckpoints: 0,
+        missedCheckpoints: 0,
+        compliancePct: 0,
+        overallStatus: 'NO PATROLS RECORDED',
+        sessions: [],
+      },
+      issues: [],
+    });
+
+    expect(html).toContain('Not Required');
+    const mandatoryRowStart = html.indexOf('Mandatory Patrols (Completed / Missed / Scheduled)');
+    const mandatoryRowHtml = html.slice(mandatoryRowStart, mandatoryRowStart + 300);
+    expect(mandatoryRowHtml).toContain('Not Required');
+    expect(mandatoryRowHtml).not.toContain('0 /');
+  });
 });

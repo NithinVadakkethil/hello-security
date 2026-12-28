@@ -9,6 +9,13 @@ import { resolveEmployeeId } from '../../common/auth/resolve-employee';
 import { completePatrolSchema } from './patrol-session.schema';
 import { patrolSessionService } from './patrol-session.service';
 
+const PRIVILEGED_PATROL_LIST_ROLES = new Set([
+  'SUPER_ADMIN',
+  'CLIENT_ADMIN',
+  'MANAGER',
+  'SUPERVISOR',
+]);
+
 export class PatrolSessionController {
   async start(req: Request, res: Response, next: NextFunction) {
     try {
@@ -57,7 +64,11 @@ export class PatrolSessionController {
     try {
       const user = currentUser(req);
       const { page, limit, search, status, tab, filter, siteId, employeeId } = req.query;
+      const isPrivileged = PRIVILEGED_PATROL_LIST_ROLES.has(user.role);
       const supervisorScope = user.role === 'SUPERVISOR' ? getSupervisorScope(user) : null;
+      const scopedEmployeeId = isPrivileged
+        ? (employeeId as string)
+        : await resolveEmployeeId(user);
 
       const result = await patrolSessionService.history(user.tenantId!, {
         page: page ? parseInt(page as string, 10) : 1,
@@ -67,7 +78,7 @@ export class PatrolSessionController {
         tab: tab as string,
         filter: filter as string,
         siteId: siteId as string,
-        employeeId: employeeId as string,
+        employeeId: scopedEmployeeId,
         supervisorScope,
       });
 
@@ -140,7 +151,11 @@ export class PatrolSessionController {
     try {
       const user = currentUser(req);
       const { page, limit, search, status, tab, filter, siteId, employeeId } = req.query;
+      const isPrivileged = PRIVILEGED_PATROL_LIST_ROLES.has(user.role);
       const supervisorScope = user.role === 'SUPERVISOR' ? getSupervisorScope(user) : null;
+      const scopedEmployeeId = isPrivileged
+        ? (employeeId as string)
+        : await resolveEmployeeId(user);
 
       const result = await patrolSessionService.history(user.tenantId!, {
         page: page ? parseInt(page as string, 10) : 1,
@@ -150,7 +165,7 @@ export class PatrolSessionController {
         tab: tab as string,
         filter: filter as string,
         siteId: siteId as string,
-        employeeId: employeeId as string,
+        employeeId: scopedEmployeeId,
         supervisorScope,
       });
 

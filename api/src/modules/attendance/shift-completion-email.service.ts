@@ -551,8 +551,12 @@ export class ShiftCompletionEmailService {
       }
     }
 
-    // Fallback when assignment configs are empty (e.g. direct shiftless) but instances exist
-    if (mandatoryItems.length === 0 && mandatoryInstances.length > 0) {
+    const hasExplicitMandatorySelection =
+      activeAssignments.length > 0 &&
+      activeAssignments.every((asg: any) => Boolean(asg.useCustomMandatoryPatrols));
+
+    // Fallback when assignment configs are empty (e.g. legacy shiftless) but instances exist
+    if (!hasExplicitMandatorySelection && mandatoryItems.length === 0 && mandatoryInstances.length > 0) {
       for (const inst of mandatoryInstances) {
         const isCompleted = inst.status === 'COMPLETED' || Boolean(inst.patrolSessionId);
         mandatoryItems.push({

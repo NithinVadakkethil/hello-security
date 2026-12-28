@@ -204,7 +204,7 @@ describe('Assign Guard Staff Modal — Employee-Specific Mandatory Patrol Timing
     await waitFor(() => {
       expect(screen.getByText(/4 schedules in shift/i)).toBeTruthy();
     });
-    expect(screen.getByRole('button', { name: 'Mandatory patrol timings for Employee A' }).textContent).toContain('Select employee timings');
+    expect(screen.getByRole('button', { name: 'Mandatory patrol timings for Employee A' }).textContent).toContain('No Mandatory Patrols');
 
     // Scenario 9: Changing monitored site clears dependent shift and timing controls
     fireEvent.change(siteSelect, { target: { value: 'site-2' } });

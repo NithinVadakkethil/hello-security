@@ -13,6 +13,7 @@ import { mandatoryPatrolService } from '../mandatory-patrol/mandatory-patrol.ser
 import { notificationService } from '../notification/notification.service';
 import { CurrentUser } from '../../common/auth/current-user';
 import { getSupervisorScope } from '../../common/auth/supervisor-scope';
+import { resolveEmployeeId } from '../../common/auth/resolve-employee';
 import { assertTenantAccess } from '../../common/auth/tenant-access';
 import { ListPatrolSessionsQuery } from './patrol-session.types';
 
@@ -493,6 +494,21 @@ export class PatrolSessionService {
           HttpStatus.FORBIDDEN,
           ErrorCodes.FORBIDDEN,
           'You are not authorized to view patrol details for this employee role.',
+        );
+      }
+    } else if (
+      user &&
+      !['SUPER_ADMIN', 'CLIENT_ADMIN', 'MANAGER'].includes(user.role)
+    ) {
+      const authenticatedEmployeeId = await resolveEmployeeId(user);
+      if (
+        !session.assignment?.employeeId ||
+        session.assignment.employeeId !== authenticatedEmployeeId
+      ) {
+        throw new AppError(
+          HttpStatus.FORBIDDEN,
+          ErrorCodes.FORBIDDEN,
+          'You are not authorized to view patrol details for another employee.',
         );
       }
     }

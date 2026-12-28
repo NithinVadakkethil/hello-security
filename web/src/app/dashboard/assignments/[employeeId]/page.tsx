@@ -392,14 +392,6 @@ export default function EmployeeAssignmentsDetailPage({
   };
 
   const onSubmit = (values: AssignmentValues) => {
-    if (availableShiftSchedules.length > 0) {
-      const validIds = new Set(availableShiftSchedules.map((s) => s.id));
-      const chosen = selectedMandatoryConfigIds.filter((id) => validIds.has(id));
-      if (chosen.length === 0) {
-        toast.error('Please select at least one mandatory patrol timing for this shift.');
-        return;
-      }
-    }
     if (
       assignmentType === 'ROUTE' &&
       selectedRouteIds.length === 0 &&
@@ -470,7 +462,7 @@ export default function EmployeeAssignmentsDetailPage({
         if (patrols.length === 0) {
           return (
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              None
+              {row.useCustomMandatoryPatrols ? 'No Mandatory Patrols' : 'None'}
             </span>
           );
         }
@@ -833,9 +825,8 @@ export default function EmployeeAssignmentsDetailPage({
                 options={availableShiftSchedules}
                 selectedIds={selectedMandatoryConfigIds}
                 onChange={setSelectedMandatoryConfigIds}
-                placeholder="-- Select Mandatory Patrol Timings --"
+                placeholder="No Mandatory Patrols (Optional)"
                 ariaLabel="Mandatory patrol timings for assignment"
-                hasError={selectedMandatoryConfigIds.length === 0}
               />
             )}
           </div>

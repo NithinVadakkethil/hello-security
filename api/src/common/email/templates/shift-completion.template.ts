@@ -273,7 +273,11 @@ export function buildShiftCompletionEmailHtml(data: ShiftCompletionEmailData): s
         <tr>
           <td style="padding: 9px 14px; font-size: 13px; color: #64748b; font-weight: 600;">Mandatory Patrols (Completed / Missed / Scheduled)</td>
           <td style="padding: 9px 14px; font-size: 14px; color: #0f172a; font-weight: 700;">
-            <span style="color: #16a34a;">${data.mandatorySummary.completed}</span> / <span style="color: ${data.mandatorySummary.missed > 0 ? '#dc2626' : '#0f172a'};">${data.mandatorySummary.missed}</span> / ${data.mandatorySummary.scheduled} (${data.mandatorySummary.compliancePct}%)
+            ${
+              data.mandatorySummary.scheduled === 0
+                ? `<span style="color: #64748b;">Not Required</span>`
+                : `<span style="color: #16a34a;">${data.mandatorySummary.completed}</span> / <span style="color: ${data.mandatorySummary.missed > 0 ? '#dc2626' : '#0f172a'};">${data.mandatorySummary.missed}</span> / ${data.mandatorySummary.scheduled} (${data.mandatorySummary.compliancePct}%)`
+            }
           </td>
         </tr>
       </table>

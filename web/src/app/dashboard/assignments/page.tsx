@@ -203,7 +203,9 @@ export default function AssignmentsPage() {
   const [employeeMandatoryPatrols, setEmployeeMandatoryPatrols] = useState<
     Record<string, string[]>
   >({});
-  const [bulkMandatoryPatrolIds, setBulkMandatoryPatrolIds] = useState<string[]>([]);
+  const [bulkMandatoryPatrolIds, setBulkMandatoryPatrolIds] = useState<
+    string[]
+  >([]);
   const [isRouteDropdownOpen, setIsRouteDropdownOpen] = useState(false);
   const routeDropdownRef = useRef<HTMLDivElement>(null);
   const prevSiteIdRef = useRef<string>('');
@@ -238,7 +240,13 @@ export default function AssignmentsPage() {
     queryKey: ['assignment-employees', page, search, statusFilter, roleFilter],
     queryFn: () =>
       apiClient.get('/assignments/employees', {
-        params: { page, limit: 10, search, status: statusFilter, role: roleFilter },
+        params: {
+          page,
+          limit: 10,
+          search,
+          status: statusFilter,
+          role: roleFilter,
+        },
       }),
   });
 
@@ -297,13 +305,12 @@ export default function AssignmentsPage() {
   const selectedFormSiteId = watch('siteId') || '';
   const selectedFormShiftId = watch('shiftId') || '';
 
-  const { data: selectedShiftDetailRes, isFetching: isLoadingShiftDetail } = useQuery<
-    ApiResponse<Shift>
-  >({
-    queryKey: ['shift-detail', selectedFormShiftId],
-    queryFn: () => apiClient.get(`/shifts/${selectedFormShiftId}`),
-    enabled: !!selectedFormShiftId,
-  });
+  const { data: selectedShiftDetailRes, isFetching: isLoadingShiftDetail } =
+    useQuery<ApiResponse<Shift>>({
+      queryKey: ['shift-detail', selectedFormShiftId],
+      queryFn: () => apiClient.get(`/shifts/${selectedFormShiftId}`),
+      enabled: !!selectedFormShiftId,
+    });
 
   const selectedShiftObj =
     selectedShiftDetailRes?.data ||
@@ -383,17 +390,24 @@ export default function AssignmentsPage() {
   const { data: gatesRes } = useQuery<ApiResponse<GateItem[]>>({
     queryKey: ['gates', selectedFormSiteId, 'active'],
     queryFn: () =>
-      apiClient.get('/gates', { params: { siteId: selectedFormSiteId, isActive: true } }),
+      apiClient.get('/gates', {
+        params: { siteId: selectedFormSiteId, isActive: true },
+      }),
     enabled: !!selectedFormSiteId,
   });
 
   const siteGates = gatesRes?.data || [];
 
   const { data: siteFloorsRes } = useQuery<
-    ApiResponse<{ floor: string; totalCheckpoints: number; activeCheckpoints: number }[]>
+    ApiResponse<
+      { floor: string; totalCheckpoints: number; activeCheckpoints: number }[]
+    >
   >({
     queryKey: ['floors', selectedFormSiteId],
-    queryFn: () => apiClient.get('/gates/floors', { params: { siteId: selectedFormSiteId } }),
+    queryFn: () =>
+      apiClient.get('/gates/floors', {
+        params: { siteId: selectedFormSiteId },
+      }),
     enabled: !!selectedFormSiteId && assignmentType === 'DIRECT_CHECKPOINTS',
   });
 
@@ -424,13 +438,13 @@ export default function AssignmentsPage() {
           selectedEmployeeIds.length > 0
             ? selectedEmployeeIds
             : values.employeeId
-            ? [values.employeeId]
-            : [];
+              ? [values.employeeId]
+              : [];
         const validIds = new Set(availableShiftSchedules.map((s) => s.id));
         const scheduleMap: Record<string, string[]> = {};
         for (const empId of targetIds) {
-          scheduleMap[empId] = (employeeMandatoryPatrols[empId] || []).filter((id) =>
-            validIds.has(id),
+          scheduleMap[empId] = (employeeMandatoryPatrols[empId] || []).filter(
+            (id) => validIds.has(id),
           );
         }
         payload.employeeMandatoryPatrols = scheduleMap;
@@ -507,31 +521,12 @@ export default function AssignmentsPage() {
       selectedEmployeeIds.length > 0
         ? selectedEmployeeIds
         : values.employeeId
-        ? [values.employeeId]
-        : [];
+          ? [values.employeeId]
+          : [];
 
     if (targetEmpIds.length === 0) {
       toast.error('Please select at least one staff member.');
       return;
-    }
-
-    if (availableShiftSchedules.length > 0) {
-      const validIds = new Set(availableShiftSchedules.map((s) => s.id));
-      for (const empId of targetEmpIds) {
-        const chosen = (employeeMandatoryPatrols[empId] || []).filter((id) =>
-          validIds.has(id),
-        );
-        if (chosen.length === 0) {
-          const emp = activeEmployees.find((e) => e.id === empId);
-          const empName = emp
-            ? `${emp.firstName} ${emp.lastName || ''}`.trim()
-            : 'selected employee';
-          toast.error(
-            `Please select at least one mandatory patrol timing for ${empName}.`,
-          );
-          return;
-        }
-      }
     }
 
     if (
@@ -582,7 +577,10 @@ export default function AssignmentsPage() {
       label: 'Role',
       render: (row: EmployeeSummary) => (
         <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>
-          {getRoleLabel({ designation: row.designation, user: { role: row.role } })}
+          {getRoleLabel({
+            designation: row.designation,
+            user: { role: row.role },
+          })}
         </span>
       ),
     },
@@ -591,7 +589,11 @@ export default function AssignmentsPage() {
       label: 'Monitored Site(s)',
       render: (row: EmployeeSummary) => {
         if (!row.sites || row.sites.length === 0) {
-          return <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>None</span>;
+          return (
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              None
+            </span>
+          );
         }
         const firstSite = row.sites[0].name;
         const extraCount = row.sites.length - 1;
@@ -599,7 +601,9 @@ export default function AssignmentsPage() {
 
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{firstSite}</span>
+            <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>
+              {firstSite}
+            </span>
             {extraCount > 0 && (
               <span
                 title={allSitesTooltip}
@@ -625,7 +629,11 @@ export default function AssignmentsPage() {
       label: 'Shift(s)',
       render: (row: EmployeeSummary) => {
         if (!row.shifts || row.shifts.length === 0) {
-          return <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>None</span>;
+          return (
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              None
+            </span>
+          );
         }
         const firstShift = row.shifts[0].name;
         const extraCount = row.shifts.length - 1;
@@ -635,7 +643,9 @@ export default function AssignmentsPage() {
 
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{firstShift}</span>
+            <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>
+              {firstShift}
+            </span>
             {extraCount > 0 && (
               <span
                 title={allShiftsTooltip}
@@ -670,7 +680,8 @@ export default function AssignmentsPage() {
             border: '1px solid var(--border-color)',
           }}
         >
-          {row.totalAssignments} Assignment{row.totalAssignments === 1 ? '' : 's'}
+          {row.totalAssignments} Assignment
+          {row.totalAssignments === 1 ? '' : 's'}
         </span>
       ),
     },
@@ -1038,8 +1049,8 @@ export default function AssignmentsPage() {
               activateEmployeeMutation.isPending
                 ? 'Processing...'
                 : confirmEmployee?.action === 'DEACTIVATE'
-                ? 'Deactivate'
-                : 'Activate'}
+                  ? 'Deactivate'
+                  : 'Activate'}
             </button>
           </div>
         </div>
@@ -1249,7 +1260,9 @@ export default function AssignmentsPage() {
                 }
                 return next;
               });
-              toast.success('Applied selected timings to all selected employees.');
+              toast.success(
+                'Applied selected timings to all selected employees.',
+              );
             }}
           />
 
@@ -1441,14 +1454,24 @@ export default function AssignmentsPage() {
                           if (!chosenFloor) return;
                           try {
                             const res: any = await apiClient.get('/gates', {
-                              params: { siteId: selectedFormSiteId, floor: chosenFloor, isActive: true },
+                              params: {
+                                siteId: selectedFormSiteId,
+                                floor: chosenFloor,
+                                isActive: true,
+                              },
                             });
-                            const floorGates: GateItem[] = Array.isArray(res?.data)
+                            const floorGates: GateItem[] = Array.isArray(
+                              res?.data,
+                            )
                               ? res.data
                               : res?.data?.items || [];
                             const floorGateIds = floorGates.map((g) => g.id);
-                            setSelectedGateIds((prev) => Array.from(new Set([...prev, ...floorGateIds])));
-                            toast.success(`Selected ${floorGateIds.length} active checkpoint(s) on ${chosenFloor}`);
+                            setSelectedGateIds((prev) =>
+                              Array.from(new Set([...prev, ...floorGateIds])),
+                            );
+                            toast.success(
+                              `Selected ${floorGateIds.length} active checkpoint(s) on ${chosenFloor}`,
+                            );
                           } catch (err) {
                             toast.error('Failed to load floor checkpoints.');
                           }
@@ -1457,10 +1480,13 @@ export default function AssignmentsPage() {
                         style={{ fontSize: '0.85rem' }}
                         defaultValue=""
                       >
-                        <option value="">-- Bulk Select Checkpoints by Floor --</option>
+                        <option value="">
+                          -- Bulk Select Checkpoints by Floor --
+                        </option>
                         {siteFloors.map((f) => (
                           <option key={f.floor} value={f.floor}>
-                            🏢 {f.floor} ({f.activeCheckpoints} active checkpoints)
+                            🏢 {f.floor} ({f.activeCheckpoints} active
+                            checkpoints)
                           </option>
                         ))}
                       </select>
@@ -1477,48 +1503,51 @@ export default function AssignmentsPage() {
                       background: 'var(--surface-color)',
                     }}
                   >
-                  {siteGates.map((gate) => {
-                    const isChecked = selectedGateIds.includes(gate.id);
-                    return (
-                      <label
-                        key={gate.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '4px 6px',
-                          cursor: 'pointer',
-                          fontSize: '0.85rem',
-                          borderRadius: '4px',
-                          background: isChecked
-                            ? 'rgba(59, 130, 246, 0.1)'
-                            : 'transparent',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedGateIds((prev) => [...prev, gate.id]);
-                            } else {
-                              setSelectedGateIds((prev) =>
-                                prev.filter((id) => id !== gate.id),
-                              );
-                            }
+                    {siteGates.map((gate) => {
+                      const isChecked = selectedGateIds.includes(gate.id);
+                      return (
+                        <label
+                          key={gate.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '4px 6px',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem',
+                            borderRadius: '4px',
+                            background: isChecked
+                              ? 'rgba(59, 130, 246, 0.1)'
+                              : 'transparent',
                           }}
-                        />
-                        <span>
-                          🚧 {gate.name} ({gate.gateCode})
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedGateIds((prev) => [
+                                  ...prev,
+                                  gate.id,
+                                ]);
+                              } else {
+                                setSelectedGateIds((prev) =>
+                                  prev.filter((id) => id !== gate.id),
+                                );
+                              }
+                            }}
+                          />
+                          <span>
+                            🚧 {gate.name} ({gate.gateCode})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <div
             style={{
