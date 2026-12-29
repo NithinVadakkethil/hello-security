@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Eye, Plus, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ChevronDown, Eye, Plus, Search, ToggleLeft, ToggleRight, X } from 'lucide-react';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -86,6 +86,8 @@ interface Shift {
 interface PatrolRoute {
   id: string;
   name: string;
+  routeCode?: string | null;
+  code?: string | null;
   siteId: string;
   isActive: boolean;
 }
@@ -207,6 +209,8 @@ export default function AssignmentsPage() {
     string[]
   >([]);
   const [isRouteDropdownOpen, setIsRouteDropdownOpen] = useState(false);
+  const [employeeSearchQuery, setEmployeeSearchQuery] = useState('');
+  const [routeSearchQuery, setRouteSearchQuery] = useState('');
   const routeDropdownRef = useRef<HTMLDivElement>(null);
   const prevSiteIdRef = useRef<string>('');
   const prevShiftIdRef = useRef<string>('');
@@ -331,6 +335,7 @@ export default function AssignmentsPage() {
       prevSiteIdRef.current = selectedFormSiteId;
       setSelectedRouteIds([]);
       setSelectedGateIds([]);
+      setRouteSearchQuery('');
       setIsRouteDropdownOpen(false);
       setValue('shiftId', '');
       setEmployeeMandatoryPatrols({});
@@ -487,6 +492,8 @@ export default function AssignmentsPage() {
       setSelectedGateIds([]);
       setEmployeeMandatoryPatrols({});
       setBulkMandatoryPatrolIds([]);
+      setEmployeeSearchQuery('');
+      setRouteSearchQuery('');
     },
     onError: (err: any) => {
       toast.error(
@@ -504,6 +511,8 @@ export default function AssignmentsPage() {
     setSelectedGateIds([]);
     setEmployeeMandatoryPatrols({});
     setBulkMandatoryPatrolIds([]);
+    setEmployeeSearchQuery('');
+    setRouteSearchQuery('');
     setIsRouteDropdownOpen(false);
     reset({
       employeeId: '',
@@ -790,19 +799,49 @@ export default function AssignmentsPage() {
     },
   ];
 
+  const filteredEmployees = useMemo(() => {
+    const query = employeeSearchQuery.trim().toLowerCase();
+    if (!query) return activeEmployees;
+    return activeEmployees.filter((emp) => {
+      const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim().toLowerCase();
+      const empId = (emp.employeeNumber || '').toLowerCase();
+      const roleLabel = getRoleLabel(emp).toLowerCase();
+      const rawRole = (emp.user?.role || emp.designation || '').toLowerCase();
+      return (
+        fullName.includes(query) ||
+        empId.includes(query) ||
+        roleLabel.includes(query) ||
+        rawRole.includes(query)
+      );
+    });
+  }, [activeEmployees, employeeSearchQuery]);
+
+  const filteredRoutesForSite = useMemo(() => {
+    const query = routeSearchQuery.trim().toLowerCase();
+    if (!query) return availableRoutesForSite;
+    return availableRoutesForSite.filter((route) => {
+      const name = (route.name || '').toLowerCase();
+      const code = (route.routeCode || route.code || '').toLowerCase();
+      const id = (route.id || '').toLowerCase();
+      return name.includes(query) || code.includes(query) || id.includes(query);
+    });
+  }, [availableRoutesForSite, routeSearchQuery]);
+
   const isAllGuardsSelected =
-    activeEmployees.length > 0 &&
-    activeEmployees.every((emp) => selectedEmployeeIds.includes(emp.id));
+    filteredEmployees.length > 0 &&
+    filteredEmployees.every((emp) => selectedEmployeeIds.includes(emp.id));
 
   const isSomeGuardsSelected =
-    selectedEmployeeIds.length > 0 && !isAllGuardsSelected;
+    filteredEmployees.some((emp) => selectedEmployeeIds.includes(emp.id)) &&
+    !isAllGuardsSelected;
 
   const isAllRoutesSelected =
-    availableRoutesForSite.length > 0 &&
-    availableRoutesForSite.every((r) => selectedRouteIds.includes(r.id));
+    filteredRoutesForSite.length > 0 &&
+    filteredRoutesForSite.every((r) => selectedRouteIds.includes(r.id));
 
   const isSomeRoutesSelected =
-    selectedRouteIds.length > 0 && !isAllRoutesSelected;
+    filteredRoutesForSite.some((r) => selectedRouteIds.includes(r.id)) &&
+    !isAllRoutesSelected;
 
   const getRouteDropdownLabel = () => {
     if (!selectedFormSiteId) return '-- Select Monitored Site First --';
@@ -1101,110 +1140,212 @@ export default function AssignmentsPage() {
 
           {/* GUARD EMPLOYEE SELECTION */}
           <div>
-            <label className="form-label">
-              Select Security Guard Staff (Multiple allowed)
-            </label>
             <div
               style={{
-                maxHeight: '140px',
-                overflowY: 'auto',
-                border: '1px solid var(--border-color)',
-                borderRadius: '6px',
-                padding: '8px',
-                background: 'var(--surface-color)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '6px',
               }}
             >
-              {activeEmployees.length === 0 ? (
-                <p
+              <label className="form-label" style={{ marginBottom: 0 }}>
+                Select Security Guard Staff (Multiple allowed)
+              </label>
+              {selectedEmployeeIds.length > 0 && (
+                <span
                   style={{
-                    fontSize: '0.8rem',
-                    color: 'var(--text-muted)',
-                    margin: 0,
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    color: 'var(--primary)',
                   }}
                 >
-                  No active guards available.
-                </p>
-              ) : (
-                <>
-                  <label
+                  {selectedEmployeeIds.length} selected
+                </span>
+              )}
+            </div>
+            <div
+              style={{
+                border: '1px solid var(--border-color)',
+                borderRadius: '6px',
+                background: 'var(--surface-color)',
+                overflow: 'hidden',
+              }}
+            >
+              {activeEmployees.length > 0 && (
+                <div
+                  style={{
+                    position: 'relative',
+                    padding: '6px 8px',
+                    borderBottom: '1px solid var(--border-color)',
+                    background: 'var(--surface-color)',
+                  }}
+                >
+                  <Search
+                    size={14}
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '6px 8px',
-                      cursor: 'pointer',
-                      borderRadius: '4px',
-                      fontSize: '0.85rem',
-                      fontWeight: 600,
-                      borderBottom: '1px solid var(--border-color)',
-                      marginBottom: '4px',
-                      background: isAllGuardsSelected
-                        ? 'rgba(59, 130, 246, 0.15)'
-                        : 'transparent',
+                      position: 'absolute',
+                      left: '16px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                  <input
+                    type="text"
+                    className="form-input"
+                    aria-label="Search security guard staff"
+                    placeholder="Search by name, employee ID, or role..."
+                    value={employeeSearchQuery}
+                    onChange={(e) => setEmployeeSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      paddingLeft: '28px',
+                      paddingRight: employeeSearchQuery ? '28px' : '10px',
+                      paddingTop: '6px',
+                      paddingBottom: '6px',
+                      fontSize: '0.82rem',
+                      marginBottom: 0,
+                    }}
+                  />
+                  {employeeSearchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear staff search"
+                      onClick={() => setEmployeeSearchQuery('')}
+                      style={{
+                        position: 'absolute',
+                        right: '14px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: '2px',
+                        cursor: 'pointer',
+                        color: 'var(--text-muted)',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+              <div
+                style={{
+                  maxHeight: '140px',
+                  overflowY: 'auto',
+                  padding: '8px',
+                }}
+              >
+                {activeEmployees.length === 0 ? (
+                  <p
+                    style={{
+                      fontSize: '0.8rem',
+                      color: 'var(--text-muted)',
+                      margin: 0,
                     }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={isAllGuardsSelected}
-                      ref={(el) => {
-                        if (el) el.indeterminate = isSomeGuardsSelected;
+                    No active guards available.
+                  </p>
+                ) : filteredEmployees.length === 0 ? (
+                  <p
+                    style={{
+                      fontSize: '0.8rem',
+                      color: 'var(--text-muted)',
+                      margin: 0,
+                      textAlign: 'center',
+                      padding: '8px 0',
+                    }}
+                  >
+                    No matching employees found.
+                  </p>
+                ) : (
+                  <>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '6px 8px',
+                        cursor: 'pointer',
+                        borderRadius: '4px',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        borderBottom: '1px solid var(--border-color)',
+                        marginBottom: '4px',
+                        background: isAllGuardsSelected
+                          ? 'rgba(59, 130, 246, 0.15)'
+                          : 'transparent',
                       }}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedEmployeeIds(
-                            activeEmployees.map((emp) => emp.id),
-                          );
-                        } else {
-                          setSelectedEmployeeIds([]);
-                        }
-                      }}
-                    />
-                    <span>Select All ({activeEmployees.length})</span>
-                  </label>
-
-                  {activeEmployees.map((emp) => {
-                    const isSelected = selectedEmployeeIds.includes(emp.id);
-                    return (
-                      <label
-                        key={emp.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '4px 6px',
-                          cursor: 'pointer',
-                          borderRadius: '4px',
-                          fontSize: '0.85rem',
-                          background: isSelected
-                            ? 'rgba(59, 130, 246, 0.1)'
-                            : 'transparent',
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isAllGuardsSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = isSomeGuardsSelected;
                         }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedEmployeeIds((prev) => [
-                                ...prev,
-                                emp.id,
-                              ]);
-                            } else {
-                              setSelectedEmployeeIds((prev) =>
-                                prev.filter((id) => id !== emp.id),
-                              );
-                            }
+                        onChange={(e) => {
+                          const visibleIds = filteredEmployees.map((emp) => emp.id);
+                          if (e.target.checked) {
+                            setSelectedEmployeeIds((prev) =>
+                              Array.from(new Set([...prev, ...visibleIds])),
+                            );
+                          } else {
+                            const visibleSet = new Set(visibleIds);
+                            setSelectedEmployeeIds((prev) =>
+                              prev.filter((id) => !visibleSet.has(id)),
+                            );
+                          }
+                        }}
+                      />
+                      <span>Select All ({filteredEmployees.length})</span>
+                    </label>
+
+                    {filteredEmployees.map((emp) => {
+                      const isSelected = selectedEmployeeIds.includes(emp.id);
+                      return (
+                        <label
+                          key={emp.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '4px 6px',
+                            cursor: 'pointer',
+                            borderRadius: '4px',
+                            fontSize: '0.85rem',
+                            background: isSelected
+                              ? 'rgba(59, 130, 246, 0.1)'
+                              : 'transparent',
                           }}
-                        />
-                        <span>
-                          {emp.firstName} {emp.lastName} &mdash;{' '}
-                          {getRoleLabel(emp)} ({emp.employeeNumber})
-                        </span>
-                      </label>
-                    );
-                  })}
-                </>
-              )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedEmployeeIds((prev) =>
+                                  prev.includes(emp.id) ? prev : [...prev, emp.id],
+                                );
+                              } else {
+                                setSelectedEmployeeIds((prev) =>
+                                  prev.filter((id) => id !== emp.id),
+                                );
+                              }
+                            }}
+                          />
+                          <span>
+                            {emp.firstName} {emp.lastName} &mdash;{' '}
+                            {getRoleLabel(emp)} ({emp.employeeNumber})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1335,98 +1476,189 @@ export default function AssignmentsPage() {
                         left: 0,
                         right: 0,
                         zIndex: 1000,
-                        maxHeight: '240px',
-                        overflowY: 'auto',
                         border: '1px solid var(--border-color)',
                         borderRadius: '6px',
-                        padding: '6px',
                         background: 'var(--bg-secondary, #1e293b)',
                         backdropFilter: 'blur(12px)',
                         boxShadow:
                           '0 12px 24px -4px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.3)',
+                        overflow: 'hidden',
                       }}
                     >
-                      <label
+                      <div
                         style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          padding: '8px 10px',
-                          cursor: 'pointer',
-                          borderRadius: '4px',
-                          fontSize: '0.85rem',
-                          fontWeight: 600,
-                          color: 'var(--text-primary)',
+                          position: 'relative',
+                          padding: '6px',
                           borderBottom: '1px solid var(--border-color)',
-                          marginBottom: '4px',
-                          background: isAllRoutesSelected
-                            ? 'rgba(59, 130, 246, 0.15)'
-                            : 'transparent',
                         }}
                       >
-                        <input
-                          type="checkbox"
-                          checked={isAllRoutesSelected}
-                          ref={(el) => {
-                            if (el) el.indeterminate = isSomeRoutesSelected;
+                        <Search
+                          size={14}
+                          style={{
+                            position: 'absolute',
+                            left: '14px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: 'var(--text-muted)',
+                            pointerEvents: 'none',
                           }}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedRouteIds(
-                                availableRoutesForSite.map((r) => r.id),
-                              );
-                            } else {
-                              setSelectedRouteIds([]);
-                            }
-                          }}
-                          style={{ cursor: 'pointer' }}
                         />
-                        <span>
-                          Select All ({availableRoutesForSite.length})
-                        </span>
-                      </label>
-
-                      {availableRoutesForSite.map((route) => {
-                        const isChecked = selectedRouteIds.includes(route.id);
-                        return (
-                          <label
-                            key={route.id}
+                        <input
+                          type="text"
+                          className="form-input"
+                          aria-label="Search patrol routes"
+                          placeholder="Search routes by name or code..."
+                          value={routeSearchQuery}
+                          onChange={(e) => setRouteSearchQuery(e.target.value)}
+                          style={{
+                            width: '100%',
+                            paddingLeft: '28px',
+                            paddingRight: routeSearchQuery ? '28px' : '10px',
+                            paddingTop: '6px',
+                            paddingBottom: '6px',
+                            fontSize: '0.82rem',
+                            marginBottom: 0,
+                          }}
+                        />
+                        {routeSearchQuery && (
+                          <button
+                            type="button"
+                            aria-label="Clear route search"
+                            onClick={() => setRouteSearchQuery('')}
                             style={{
+                              position: 'absolute',
+                              right: '12px',
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              background: 'transparent',
+                              border: 'none',
+                              padding: '2px',
+                              cursor: 'pointer',
+                              color: 'var(--text-muted)',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: '10px',
-                              padding: '7px 10px',
-                              cursor: 'pointer',
-                              fontSize: '0.85rem',
-                              color: 'var(--text-primary)',
-                              borderRadius: '4px',
-                              transition: 'background 0.15s ease',
-                              background: isChecked
-                                ? 'rgba(59, 130, 246, 0.15)'
-                                : 'transparent',
                             }}
                           >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedRouteIds((prev) => [
-                                    ...prev,
-                                    route.id,
-                                  ]);
-                                } else {
-                                  setSelectedRouteIds((prev) =>
-                                    prev.filter((id) => id !== route.id),
-                                  );
-                                }
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          maxHeight: '200px',
+                          overflowY: 'auto',
+                          padding: '6px',
+                        }}
+                      >
+                        {filteredRoutesForSite.length === 0 ? (
+                          <p
+                            style={{
+                              fontSize: '0.8rem',
+                              color: 'var(--text-muted)',
+                              margin: 0,
+                              textAlign: 'center',
+                              padding: '10px 6px',
+                            }}
+                          >
+                            No matching patrol routes found.
+                          </p>
+                        ) : (
+                          <>
+                            <label
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '10px',
+                                padding: '8px 10px',
+                                cursor: 'pointer',
+                                borderRadius: '4px',
+                                fontSize: '0.85rem',
+                                fontWeight: 600,
+                                color: 'var(--text-primary)',
+                                borderBottom: '1px solid var(--border-color)',
+                                marginBottom: '4px',
+                                background: isAllRoutesSelected
+                                  ? 'rgba(59, 130, 246, 0.15)'
+                                  : 'transparent',
                               }}
-                              style={{ cursor: 'pointer' }}
-                            />
-                            <span>🗺️ {route.name}</span>
-                          </label>
-                        );
-                      })}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isAllRoutesSelected}
+                                ref={(el) => {
+                                  if (el) el.indeterminate = isSomeRoutesSelected;
+                                }}
+                                onChange={(e) => {
+                                  const visibleIds = filteredRoutesForSite.map((r) => r.id);
+                                  if (e.target.checked) {
+                                    setSelectedRouteIds((prev) =>
+                                      Array.from(new Set([...prev, ...visibleIds])),
+                                    );
+                                  } else {
+                                    const visibleSet = new Set(visibleIds);
+                                    setSelectedRouteIds((prev) =>
+                                      prev.filter((id) => !visibleSet.has(id)),
+                                    );
+                                  }
+                                }}
+                                style={{ cursor: 'pointer' }}
+                              />
+                              <span>
+                                Select All ({filteredRoutesForSite.length})
+                              </span>
+                            </label>
+
+                            {filteredRoutesForSite.map((route) => {
+                              const isChecked = selectedRouteIds.includes(route.id);
+                              return (
+                                <label
+                                  key={route.id}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    padding: '7px 10px',
+                                    cursor: 'pointer',
+                                    fontSize: '0.85rem',
+                                    color: 'var(--text-primary)',
+                                    borderRadius: '4px',
+                                    transition: 'background 0.15s ease',
+                                    background: isChecked
+                                      ? 'rgba(59, 130, 246, 0.15)'
+                                      : 'transparent',
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedRouteIds((prev) =>
+                                          prev.includes(route.id)
+                                            ? prev
+                                            : [...prev, route.id],
+                                        );
+                                      } else {
+                                        setSelectedRouteIds((prev) =>
+                                          prev.filter((id) => id !== route.id),
+                                        );
+                                      }
+                                    }}
+                                    style={{ cursor: 'pointer' }}
+                                  />
+                                  <span>
+                                    🗺️ {route.name}
+                                    {route.routeCode || route.code
+                                      ? ` (${route.routeCode || route.code})`
+                                      : ''}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
                     </div>
                   )}
               </div>

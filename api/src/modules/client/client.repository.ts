@@ -89,9 +89,10 @@ export class ClientRepository {
         : {},
       skip,
       take,
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [
+        { isActive: 'desc' },
+        { createdAt: 'desc' },
+      ],
     });
   }
 

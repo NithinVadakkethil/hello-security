@@ -157,8 +157,14 @@ export default function ClientsPage() {
     clients = clients.filter((c) => c.subscriptionStatus === statusFilter);
   }
 
-  // Sort logic
+  // Sort logic: active client accounts first, inactive last; preserve existing order within each group
   const sortedClients = [...clients].sort((a, b) => {
+    const aActive = a.isActive === true ? 1 : 0;
+    const bActive = b.isActive === true ? 1 : 0;
+    if (aActive !== bActive) {
+      return bActive - aActive;
+    }
+
     let aVal: any = a[sortBy as keyof Client] ?? '';
     let bVal: any = b[sortBy as keyof Client] ?? '';
 
