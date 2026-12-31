@@ -9,9 +9,10 @@ export interface OfflineMutation {
   data: any;
   createdAt: number;
   sequence?: number;
-  status: 'pending' | 'syncing' | 'failed';
+  status: 'pending' | 'syncing' | 'failed' | 'blocked' | 'retry_wait';
   retryCount: number;
   lastError?: string;
+  nextRetryAt?: number;
   conflictStrategy?: 'server_wins' | 'client_wins';
   offlineSessionId?: string;
 
@@ -73,6 +74,14 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
         mappingsObj[m.offlineSessionId] = m.serverSessionId;
       }
     });
+
+    // Reset any stale 'syncing' records to 'pending' on startup (crash recovery)
+    for (const item of cachedQueue) {
+      if (item.status === 'syncing') {
+        item.status = 'pending';
+        await sqliteDb.insert('offline_mutations', item.id, item);
+      }
+    }
 
     // Migrate legacy records if missing ownership metadata
     for (const item of cachedQueue) {

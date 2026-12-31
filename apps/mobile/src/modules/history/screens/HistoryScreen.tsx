@@ -30,6 +30,7 @@ import {
   Building,
 } from 'lucide-react-native';
 import { useTheme } from '../../../app/hooks/useTheme';
+import { useAuthStore } from '../../../app/store/auth-store';
 import { apiClient } from '../../../app/api/api-client';
 import { formatPatrolDate, formatPatrolTime } from '../../../app/utils/date-formatter';
 import { getEmployeeDisplayName } from '../../../app/utils/user-helpers';
@@ -161,52 +162,58 @@ export function parseIncidentDetails(item: any) {
 
 export function HistoryScreen() {
   const { colors } = useTheme();
+  const user = useAuthStore((state) => state.user);
+  const authScopeKey =
+    user?.employeeId || (user as any)?.employee?.id || user?.id || 'anonymous';
   const [activeTab, setActiveTab] = useState<'PATROLS' | 'INCIDENTS' | 'SNAGS'>('PATROLS');
   const [dateFilter, setDateFilter] = useState<'TODAY' | 'YESTERDAY' | 'WEEK' | 'ALL'>('TODAY');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<any | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
-  // Fetch Patrols History
+  // Fetch Patrols History (scoped per authenticated employee)
   const {
     data: patrolsRes,
     isLoading: isLoadingPatrols,
     refetch: refetchPatrols,
     isRefetching: isRefetchingPatrols,
   } = useQuery({
-    queryKey: ['history-patrols'],
+    queryKey: ['history-patrols', authScopeKey],
     queryFn: async () => {
       const res = (await apiClient.get('/patrol-sessions?limit=50')) as any;
       return res.data?.items || res.data || [];
     },
+    enabled: Boolean(user?.id),
   });
 
-  // Fetch Incidents History
+  // Fetch Incidents History (scoped per authenticated employee)
   const {
     data: incidentsRes,
     isLoading: isLoadingIncidents,
     refetch: refetchIncidents,
     isRefetching: isRefetchingIncidents,
   } = useQuery({
-    queryKey: ['history-incidents'],
+    queryKey: ['history-incidents', authScopeKey],
     queryFn: async () => {
       const res = (await apiClient.get('/incidents?limit=50')) as any;
       return res.data?.items || res.data || [];
     },
+    enabled: Boolean(user?.id),
   });
 
-  // Fetch Snags History
+  // Fetch Snags History (scoped per authenticated employee)
   const {
     data: snagsRes,
     isLoading: isLoadingSnags,
     refetch: refetchSnags,
     isRefetching: isRefetchingSnags,
   } = useQuery({
-    queryKey: ['history-snags'],
+    queryKey: ['history-snags', authScopeKey],
     queryFn: async () => {
       const res = (await apiClient.get('/snags?limit=50')) as any;
       return res.data?.items || res.data || [];
     },
+    enabled: Boolean(user?.id),
   });
 
   const isLoading = isLoadingPatrols || isLoadingIncidents || isLoadingSnags;
@@ -564,7 +571,7 @@ export function HistoryScreen() {
                   <Text style={[styles.groupHeader, { color: colors.textSecondary }]}>REPORTED BY</Text>
                   <View style={[styles.detailSection, { backgroundColor: colors.background, borderColor: colors.border }]}>
                     <View style={styles.fieldBlock}>
-                      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Officer</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Employee</Text>
                       <Text style={[styles.fieldValue, { color: colors.text }]}>{parsedIncident.officerName}</Text>
                     </View>
 

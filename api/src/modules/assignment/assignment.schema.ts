@@ -15,14 +15,22 @@ export const createAssignmentSchema = z.object({
 
   gateIds: z.array(z.string()).optional(),
 
+  mandatoryPatrolConfigIds: z.array(z.string().min(1)).optional(),
+  employeeMandatoryPatrols: z.record(z.string(), z.array(z.string().min(1))).optional(),
+
   effectiveFrom: z.coerce.date(),
 
-  effectiveTo: z.coerce.date().optional(),
+  effectiveTo: z.coerce.date().nullable().optional(),
 });
 
 export const updateAssignmentSchema = createAssignmentSchema
   .omit({
     employeeId: true,
     employeeIds: true,
+    employeeMandatoryPatrols: true,
+    patrolRouteIds: true,
+  })
+  .extend({
+    isActive: z.boolean().optional(),
   })
   .partial();

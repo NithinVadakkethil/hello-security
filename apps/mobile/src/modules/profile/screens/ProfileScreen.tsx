@@ -23,7 +23,7 @@ import { useTheme } from '../../../app/hooks/useTheme';
 import { useAuthStore } from '../../../app/store/auth-store';
 import { useOfflineStore } from '../../../app/store/offline-store';
 import { performLogout } from '../../../app/utils/logout';
-import { getRoleConfig } from '../../../app/utils/role-helpers';
+import { getRoleConfig, resolveProfileRole } from '../../../app/utils/role-helpers';
 import { Card } from '../../dashboard/components/WidgetCard';
 import {
   faceEnrollmentApi,
@@ -46,8 +46,8 @@ export function ProfileScreen() {
   });
   const [loadingStatus, setLoadingStatus] = useState(true);
 
-  const empRole = (user as any)?.employee?.role || user?.role || 'SECURITY';
-  const roleObj = getRoleConfig(empRole);
+  const profileRole = resolveProfileRole(user);
+  const roleObj = getRoleConfig(profileRole);
   const RoleIcon = roleObj.icon;
 
   const fetchFaceStatus = useCallback(async () => {
@@ -55,6 +55,10 @@ export function ProfileScreen() {
     try {
       const data = await faceEnrollmentApi.getStatus();
       setFaceStatus(data);
+      if (data.status !== 'REGISTERED') {
+        // Authoritative server says unregistered: invalidate any stale local cache
+        await secureFaceCache.clearSecureCache();
+      }
     } catch (err) {
       console.warn(
         '[ProfileScreen] Could not fetch face enrollment status:',

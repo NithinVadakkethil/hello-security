@@ -2,6 +2,7 @@ import { useAuthStore } from '../store/auth-store';
 import { tokenManager } from './token-manager';
 import { sqliteDb } from '../database/sqlite-db';
 import { usePatrolStore } from '../../modules/patrol/store/patrol-store';
+import { clearCachedMandatorySchedules } from '../../modules/patrol/utils/mandatory-patrol-offline.util';
 import { QueryClient } from '@tanstack/react-query';
 
 export async function performLogout(queryClient?: QueryClient) {
@@ -22,10 +23,11 @@ export async function performLogout(queryClient?: QueryClient) {
   }
 
   try {
-    // 3. Purge cached SQLite database tables
+    // 3. Purge cached SQLite database tables & scoped mandatory patrol schedules
     await sqliteDb.clearTable('assignments');
     await sqliteDb.clearTable('checkpoints');
     await sqliteDb.clearTable('patrols');
+    clearCachedMandatorySchedules();
   } catch (err) {
     console.warn('[Logout] Warning clearing SQLite tables:', err);
   }

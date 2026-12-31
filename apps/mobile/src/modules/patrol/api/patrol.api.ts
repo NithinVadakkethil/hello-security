@@ -2,8 +2,25 @@ import { apiClient } from '../../../app/api/api-client';
 import { PatrolSession } from '../../dashboard/types';
 
 export const patrolApi = {
-  startPatrol: async (assignmentId?: string, resolveExistingPatrol?: boolean, startedAt?: string): Promise<PatrolSession> => {
-    const res = (await apiClient.post('/patrol-sessions/start', { assignmentId, resolveExistingPatrol, startedAt })) as any;
+  authorizeStartPatrol: async (assignmentId?: string): Promise<{ faceAuthToken: string }> => {
+    const res = (await apiClient.post('/patrol-sessions/authorize-start', { assignmentId })) as any;
+    return res.data;
+  },
+
+  startPatrol: async (
+    assignmentId?: string,
+    resolveExistingPatrol?: boolean,
+    startedAt?: string,
+    faceAuthToken?: string,
+    mandatoryPatrolConfigId?: string,
+  ): Promise<PatrolSession> => {
+    const res = (await apiClient.post('/patrol-sessions/start', {
+      assignmentId,
+      resolveExistingPatrol,
+      startedAt,
+      faceAuthToken,
+      ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
+    })) as any;
     return res.data;
   },
 
@@ -17,8 +34,19 @@ export const patrolApi = {
     return res.data;
   },
 
-  completePatrol: async (id: string, remarks?: string, endedAt?: string): Promise<PatrolSession> => {
-    const res = (await apiClient.patch(`/patrol-sessions/${id}/complete`, { remarks, endedAt })) as any;
+  completePatrol: async (
+    id: string,
+    remarks?: string,
+    endedAt?: string,
+    mandatoryPatrolConfigId?: string,
+    mandatoryPatrolInstanceId?: string,
+  ): Promise<PatrolSession> => {
+    const res = (await apiClient.patch(`/patrol-sessions/${id}/complete`, {
+      remarks,
+      endedAt,
+      ...(mandatoryPatrolConfigId ? { mandatoryPatrolConfigId } : {}),
+      ...(mandatoryPatrolInstanceId ? { mandatoryPatrolInstanceId } : {}),
+    })) as any;
     return res.data;
   },
 
@@ -37,6 +65,7 @@ export const patrolApi = {
     subTaskResponses?: Array<{ gateSubTaskId: string; answer: 'YES' | 'NO'; remarks?: string; images?: string[]; answeredAt?: string }>,
     patrolSessionId?: string,
     scannedAt?: string,
+    completedAt?: string,
   ): Promise<any> => {
     const res = (await apiClient.post('/patrol-checkpoints/scan', {
       gateId,
@@ -47,6 +76,7 @@ export const patrolApi = {
       latitude,
       longitude,
       scannedAt,
+      completedAt,
       subTaskResponses,
     })) as any;
     return res.data;

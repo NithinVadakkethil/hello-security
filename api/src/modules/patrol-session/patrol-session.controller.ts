@@ -9,6 +9,13 @@ import { resolveEmployeeId } from '../../common/auth/resolve-employee';
 import { completePatrolSchema } from './patrol-session.schema';
 import { patrolSessionService } from './patrol-session.service';
 
+const PRIVILEGED_PATROL_LIST_ROLES = new Set([
+  'SUPER_ADMIN',
+  'CLIENT_ADMIN',
+  'MANAGER',
+  'SUPERVISOR',
+]);
+
 export class PatrolSessionController {
   async start(req: Request, res: Response, next: NextFunction) {
     try {
@@ -17,6 +24,7 @@ export class PatrolSessionController {
       const assignmentId = req.body?.assignmentId || (req.query?.assignmentId as string | undefined);
       const resolveExistingPatrol = Boolean(req.body?.resolveExistingPatrol);
       const startedAt = req.body?.startedAt;
+      const mandatoryPatrolConfigId = req.body?.mandatoryPatrolConfigId;
 
       const result = await patrolSessionService.start(
         user.tenantId!,
@@ -24,6 +32,7 @@ export class PatrolSessionController {
         assignmentId,
         resolveExistingPatrol,
         startedAt,
+        mandatoryPatrolConfigId,
       );
 
       return res.status(HttpStatus.CREATED).json({
@@ -55,7 +64,11 @@ export class PatrolSessionController {
     try {
       const user = currentUser(req);
       const { page, limit, search, status, tab, filter, siteId, employeeId } = req.query;
+      const isPrivileged = PRIVILEGED_PATROL_LIST_ROLES.has(user.role);
       const supervisorScope = user.role === 'SUPERVISOR' ? getSupervisorScope(user) : null;
+      const scopedEmployeeId = isPrivileged
+        ? (employeeId as string)
+        : await resolveEmployeeId(user);
 
       const result = await patrolSessionService.history(user.tenantId!, {
         page: page ? parseInt(page as string, 10) : 1,
@@ -65,7 +78,7 @@ export class PatrolSessionController {
         tab: tab as string,
         filter: filter as string,
         siteId: siteId as string,
-        employeeId: employeeId as string,
+        employeeId: scopedEmployeeId,
         supervisorScope,
       });
 
@@ -81,7 +94,8 @@ export class PatrolSessionController {
 
   async pause(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await patrolSessionService.pause(req.params.id as string);
+      const user = currentUser(req);
+      const result = await patrolSessionService.pause(req.params.id as string, user);
 
       return res.json({
         success: true,
@@ -94,7 +108,8 @@ export class PatrolSessionController {
 
   async resume(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await patrolSessionService.resume(req.params.id as string);
+      const user = currentUser(req);
+      const result = await patrolSessionService.resume(req.params.id as string, user);
 
       return res.json({
         success: true,
@@ -107,12 +122,20 @@ export class PatrolSessionController {
 
   async complete(req: Request, res: Response, next: NextFunction) {
     try {
+      const user = currentUser(req);
+      const employeeId = await resolveEmployeeId(user);
       const body = completePatrolSchema.parse(req.body);
 
       const result = await patrolSessionService.complete(
         req.params.id as string,
         body.remarks,
         body.endedAt || body.completedAt,
+        employeeId,
+        user.tenantId || undefined,
+        {
+          mandatoryPatrolConfigId: body.mandatoryPatrolConfigId,
+          mandatoryPatrolInstanceId: body.mandatoryPatrolInstanceId,
+        },
       );
 
       return res.json({
@@ -128,7 +151,11 @@ export class PatrolSessionController {
     try {
       const user = currentUser(req);
       const { page, limit, search, status, tab, filter, siteId, employeeId } = req.query;
+      const isPrivileged = PRIVILEGED_PATROL_LIST_ROLES.has(user.role);
       const supervisorScope = user.role === 'SUPERVISOR' ? getSupervisorScope(user) : null;
+      const scopedEmployeeId = isPrivileged
+        ? (employeeId as string)
+        : await resolveEmployeeId(user);
 
       const result = await patrolSessionService.history(user.tenantId!, {
         page: page ? parseInt(page as string, 10) : 1,
@@ -138,7 +165,7 @@ export class PatrolSessionController {
         tab: tab as string,
         filter: filter as string,
         siteId: siteId as string,
-        employeeId: employeeId as string,
+        employeeId: scopedEmployeeId,
         supervisorScope,
       });
 
@@ -199,7 +226,8 @@ export class PatrolSessionController {
 
   async cancel(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await patrolSessionService.cancel(req.params.id as string);
+      const user = currentUser(req);
+      const result = await patrolSessionService.cancel(req.params.id as string, user);
 
       return res.json({
         success: true,

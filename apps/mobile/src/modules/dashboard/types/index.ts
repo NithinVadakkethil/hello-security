@@ -29,12 +29,22 @@ export interface Employee {
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
 }
 
+export interface ShiftMandatoryPatrol {
+  id: string;
+  shiftId?: string;
+  sequence: number;
+  requiredTime: string;
+  windowBefore: number;
+  windowAfter: number;
+}
+
 export interface Shift {
   id: string;
   name: string;
   startTime: string;
   endTime: string;
   isActive: boolean;
+  mandatoryPatrols?: ShiftMandatoryPatrol[];
 }
 
 export interface PatrolRoute {
@@ -75,6 +85,9 @@ export interface GuardAssignment {
   shift: Shift;
   patrolRoute?: PatrolRoute | null;
   assignmentGates?: GuardAssignmentGate[];
+  useCustomMandatoryPatrols?: boolean;
+  mandatoryPatrols?: ShiftMandatoryPatrol[];
+  selectedMandatoryPatrolIds?: string[];
 }
 
 export interface PatrolSession {
@@ -88,5 +101,7 @@ export interface PatrolSession {
   pauseCount: number;
   totalDuration: number | null;
   remarks: string | null;
+  mandatoryPatrolConfigId?: string | null;
+  mandatoryPatrolInstanceId?: string | null;
   assignment?: GuardAssignment;
 }

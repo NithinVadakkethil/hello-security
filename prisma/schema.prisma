@@ -147,6 +147,8 @@ model Client {
 
   attendances Attendance[]
 
+  shiftCompletionEmailJobs ShiftCompletionEmailJob[]
+
   checkpointCategories CheckpointCategory[]
 }
 
@@ -219,6 +221,8 @@ model Employee {
 
   siraCardBackImage String?
 
+  emiratesId String?
+
   identificationMethod IdentificationMethod @default(QR)
 
   qrCode String?
@@ -247,8 +251,11 @@ model Employee {
 
   attendances Attendance[]
 
+  shiftCompletionEmailJobs ShiftCompletionEmailJob[]
+
   @@unique([clientId, employeeNumber])
   @@index([clientId, supervisedRole])
+  @@index([clientId, emiratesId])
 }
 
 model Site {
@@ -379,6 +386,7 @@ model Shift {
   updatedAt DateTime @updatedAt
 
   mandatoryPatrolInstances MandatoryPatrolInstance[]
+  mandatoryPatrolConfigs   MandatoryPatrolConfig[]
 
   attendances Attendance[]
 
@@ -411,6 +419,9 @@ model GuardAssignment {
   patrolSessions PatrolSession[]
 
   mandatoryPatrolInstances MandatoryPatrolInstance[]
+
+  useCustomMandatoryPatrols Boolean @default(false)
+  mandatoryPatrolSelections GuardAssignmentMandatoryPatrol[]
 
   attendances Attendance[]
 
@@ -514,7 +525,8 @@ model PatrolCheckpoint {
 
   subTaskResponses PatrolSubTaskResponse[]
 
-  scannedAt DateTime @default(now())
+  scannedAt   DateTime  @default(now())
+  completedAt DateTime?
 
   createdAt DateTime @default(now())
 
@@ -565,11 +577,15 @@ model PatrolSession {
 
   supervisorRemarks String?
 
+  mandatoryPatrolConfigId String?
+  mandatoryPatrolConfig   MandatoryPatrolConfig? @relation(fields: [mandatoryPatrolConfigId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
 
   updatedAt DateTime @updatedAt
 
   @@unique([clientId, patrolCode])
+  @@index([mandatoryPatrolConfigId])
 }
 
 model RefreshToken {
@@ -965,6 +981,8 @@ model MandatoryPatrolInstance {
   completedAt     DateTime?
   patrolSessionId String?
   patrolSession   PatrolSession?  @relation(fields: [patrolSessionId], references: [id], onDelete: SetNull)
+  configId        String?
+  config          MandatoryPatrolConfig? @relation(fields: [configId], references: [id], onDelete: SetNull)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
@@ -972,6 +990,39 @@ model MandatoryPatrolInstance {
   @@index([clientId, status])
   @@index([employeeId, shiftDate])
   @@index([windowStart, windowEnd])
+  @@index([configId])
+}
+
+model MandatoryPatrolConfig {
+  id           String   @id @default(cuid())
+  shiftId      String
+  shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  sequence     Int      @default(1)
+  requiredTime String
+  windowBefore Int      @default(15)
+  windowAfter  Int      @default(15)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  mandatoryPatrolInstances MandatoryPatrolInstance[]
+  patrolSessions           PatrolSession[]
+  guardAssignmentSelections GuardAssignmentMandatoryPatrol[]
+
+  @@unique([shiftId, sequence])
+  @@index([shiftId])
+}
+
+model GuardAssignmentMandatoryPatrol {
+  id                      String                @id @default(cuid())
+  assignmentId            String
+  assignment              GuardAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  mandatoryPatrolConfigId String
+  mandatoryPatrolConfig   MandatoryPatrolConfig @relation(fields: [mandatoryPatrolConfigId], references: [id], onDelete: Cascade)
+  createdAt               DateTime              @default(now())
+
+  @@unique([assignmentId, mandatoryPatrolConfigId])
+  @@index([assignmentId])
+  @@index([mandatoryPatrolConfigId])
 }
 
 model Notification {
@@ -1034,12 +1085,15 @@ model Attendance {
   verificationMethod String @default("FACE_VERIFICATION")
   verificationStatus String @default("VERIFIED") // "VERIFIED" | "PENDING"
 
+  shiftCompletionEmailJob ShiftCompletionEmailJob?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([employeeId, attendanceDate])
+  @@unique([employeeId, shiftId, attendanceDate])
   @@index([clientId, attendanceDate])
   @@index([employeeId, attendanceDate])
+  @@index([employeeId, checkInAt, checkOutAt])
   @@index([siteId])
   @@index([shiftId])
 }
@@ -1084,6 +1138,43 @@ model CategorySubTask {
   @@unique([categoryId, role, taskName])
   @@index([categoryId])
   @@index([role])
+}
+
+model ShiftCompletionEmailJob {
+  id              String     @id @default(cuid())
+
+  clientId        String
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  employeeId      String
+  employee        Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  attendanceId    String     @unique
+  attendance      Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  assignmentId    String?
+  shiftId         String?
+  siteId          String?
+
+  shiftDate       DateTime   @db.Date
+  checkOutAt      DateTime
+  dueAt           DateTime
+
+  status          String     @default("PENDING") // PENDING | PROCESSING | SENT | FAILED | CANCELLED
+  attempts        Int        @default(0)
+  maxAttempts     Int        @default(3)
+  errorMessage    String?
+  cancelledReason String?
+  cancelledAt     DateTime?
+  sentAt          DateTime?
+  bullJobId       String?
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([status, dueAt])
+  @@index([clientId, status])
+  @@index([employeeId, shiftDate])
 }
 
 

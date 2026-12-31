@@ -50,6 +50,64 @@ interface ClientDetail {
   }[];
 }
 
+const CLIENT_USER_ROLE_ORDER = [
+  'CLIENT_ADMIN',
+  'MANAGER',
+  'SUPERVISOR',
+  'SECURITY',
+  'TECHNICIAN',
+  'CLEANER',
+] as const;
+
+const ROLE_CATEGORY_LABELS: Record<string, string> = {
+  CLIENT_ADMIN: 'CLIENT ADMIN',
+  MANAGER: 'MANAGER',
+  SUPERVISOR: 'SUPERVISOR',
+  SECURITY: 'SECURITY',
+  TECHNICIAN: 'TECHNICIAN',
+  CLEANER: 'CLEANER',
+};
+
+function groupClientUsersByRole(users: ClientDetail['users']) {
+  const buckets = new Map<string, ClientDetail['users']>();
+  const seenIds = new Set<string>();
+
+  for (const usr of users || []) {
+    if (!usr || seenIds.has(usr.id)) continue;
+    seenIds.add(usr.id);
+    const normalizedRole = (usr.role || 'OTHER').toUpperCase();
+    const list = buckets.get(normalizedRole);
+    if (list) {
+      list.push(usr);
+    } else {
+      buckets.set(normalizedRole, [usr]);
+    }
+  }
+
+  const orderedGroups: Array<{
+    roleKey: string;
+    label: string;
+    users: ClientDetail['users'];
+  }> = CLIENT_USER_ROLE_ORDER.map((roleKey) => ({
+    roleKey,
+    label: ROLE_CATEGORY_LABELS[roleKey],
+    users: buckets.get(roleKey) || [],
+  }));
+
+  // Preserve any other assigned roles after the 6 required categories without dropping users
+  for (const [roleKey, roleUsers] of buckets.entries()) {
+    if (!CLIENT_USER_ROLE_ORDER.includes(roleKey as any)) {
+      orderedGroups.push({
+        roleKey,
+        label: ROLE_CATEGORY_LABELS[roleKey] || roleKey.replace(/_/g, ' '),
+        users: roleUsers,
+      });
+    }
+  }
+
+  return orderedGroups;
+}
+
 export default function ClientDetailsPage() {
   const router = useRouter();
   const params = useParams();
@@ -214,38 +272,79 @@ export default function ClientDetailsPage() {
             </div>
           </div>
 
-          {/* Client Admins */}
+          {/* Client Users Grouped by Role */}
           <div className="glass-card" style={{ padding: '24px' }}>
             <h3 style={{ fontSize: '1.05rem', fontWeight: 600, marginBottom: '16px' }}>Client Administrators</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {client.users?.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>No admin accounts provisioned.</p>
-              ) : (
-                client.users?.map((usr) => (
-                  <div key={usr.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', marginBottom: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div>
-                        <p style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0 }}>{usr.email}</p>
-                        <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                          Last login: {usr.lastLogin ? formatPatrolDateTime(usr.lastLogin, undefined, false) : 'Never'}
-                        </p>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', padding: '2px 6px', background: 'var(--border-color)', borderRadius: '4px', fontWeight: 500 }}>
-                          {usr.role.replace('_', ' ')}
-                        </span>
-                        <StatusChip status={usr.isActive} />
-                      </div>
-                    </div>
-                    <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Password:</span>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, fontFamily: 'monospace', color: 'var(--text)', background: 'rgba(0,0,0,0.2)', padding: '2px 6px', borderRadius: '4px' }}>
-                        {usr.rawPassword || 'Hidden/Encrypted'}
-                      </span>
-                    </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {groupClientUsersByRole(client.users || []).map((group) => (
+                <div key={group.roleKey} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingBottom: '6px',
+                      borderBottom: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <h4
+                      style={{
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        letterSpacing: '0.05em',
+                        textTransform: 'uppercase',
+                        color: 'var(--text-secondary)',
+                        margin: 0,
+                      }}
+                    >
+                      {group.label}
+                    </h4>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        color: 'var(--text-muted)',
+                        background: 'var(--bg-tertiary)',
+                        padding: '1px 8px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {group.users.length}
+                    </span>
                   </div>
-                ))
-              )}
+
+                  {group.users.length === 0 ? (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: 0, fontStyle: 'italic' }}>
+                      No users in this role.
+                    </p>
+                  ) : (
+                    group.users.map((usr) => (
+                      <div key={usr.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <div>
+                            <p style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0 }}>{usr.email}</p>
+                            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+                              Last login: {usr.lastLogin ? formatPatrolDateTime(usr.lastLogin, undefined, false) : 'Never'}
+                            </p>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', padding: '2px 6px', background: 'var(--border-color)', borderRadius: '4px', fontWeight: 500 }}>
+                              {usr.role.replace(/_/g, ' ')}
+                            </span>
+                            <StatusChip status={usr.isActive} />
+                          </div>
+                        </div>
+                        <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Password:</span>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, fontFamily: 'monospace', color: 'var(--text)', background: 'rgba(0,0,0,0.2)', padding: '2px 6px', borderRadius: '4px' }}>
+                            {usr.rawPassword || 'Hidden/Encrypted'}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </div>

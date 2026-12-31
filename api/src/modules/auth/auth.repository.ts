@@ -2,9 +2,25 @@ import { prisma } from '../../database/prisma';
 
 export class AuthRepository {
   async findUserByEmail(email: string) {
-    return prisma.user.findUnique({
+    const clean = email.trim();
+    const exactMatch = await prisma.user.findUnique({
       where: {
-        email,
+        email: clean,
+      },
+      include: {
+        client: true,
+        employee: true,
+      },
+    });
+    if (exactMatch) {
+      return exactMatch;
+    }
+    return prisma.user.findFirst({
+      where: {
+        email: {
+          equals: clean,
+          mode: 'insensitive',
+        },
       },
       include: {
         client: true,
