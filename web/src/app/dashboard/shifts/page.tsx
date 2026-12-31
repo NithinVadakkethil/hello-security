@@ -126,7 +126,7 @@ const shiftSchema = z
     name: z.string().min(2, 'Name must be at least 2 characters'),
     startTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, 'Must be in HH:MM format'),
     endTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, 'Must be in HH:MM format'),
-    mandatoryPatrols: z.array(mandatoryPatrolItemSchema).min(1, 'At least one mandatory patrol is required'),
+    mandatoryPatrols: z.array(mandatoryPatrolItemSchema).default([]),
     description: z.string().optional(),
   })
   .refine((data) => data.startTime !== data.endTime, {
@@ -202,9 +202,7 @@ export default function ShiftsPage() {
       name: '',
       startTime: '',
       endTime: '',
-      mandatoryPatrols: [
-        { requiredTime: '', windowBefore: 15, windowAfter: 15 },
-      ],
+      mandatoryPatrols: [],
       description: '',
     },
   });
@@ -265,9 +263,7 @@ export default function ShiftsPage() {
       name: '',
       startTime: '',
       endTime: '',
-      mandatoryPatrols: [
-        { requiredTime: '', windowBefore: 15, windowAfter: 15 },
-      ],
+      mandatoryPatrols: [],
       description: '',
     });
     setIsModalOpen(true);
@@ -302,10 +298,6 @@ export default function ShiftsPage() {
           windowAfter: shift.mandatoryPatrol2WindowAfter ?? 15,
         });
       }
-    }
-
-    if (initialPatrols.length === 0) {
-      initialPatrols = [{ requiredTime: '', windowBefore: 15, windowAfter: 15 }];
     }
 
     reset({
@@ -573,6 +565,22 @@ export default function ShiftsPage() {
               </p>
             )}
 
+            {fields.length === 0 && (
+              <p
+                style={{
+                  fontSize: '0.8rem',
+                  color: 'var(--text-muted)',
+                  background: 'var(--bg-tertiary)',
+                  padding: '10px 12px',
+                  borderRadius: '6px',
+                  border: '1px dashed var(--border-color)',
+                  margin: 0,
+                }}
+              >
+                No mandatory patrols configured (optional). Click &quot;+ Add Mandatory Patrol&quot; to add one.
+              </p>
+            )}
+
             {fields.map((field, index) => {
               const patrolError = errors.mandatoryPatrols?.[index];
               return (
@@ -613,17 +621,16 @@ export default function ShiftsPage() {
                           <ArrowDown size={12} />
                         </button>
                       )}
-                      {fields.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => remove(index)}
-                          className="btn btn-secondary"
-                          style={{ padding: '2px 6px', fontSize: '0.75rem', color: 'var(--danger)' }}
-                          title="Remove patrol"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => remove(index)}
+                        className="btn btn-secondary"
+                        style={{ padding: '2px 6px', fontSize: '0.75rem', color: 'var(--danger)' }}
+                        title="Remove patrol"
+                        aria-label={`Remove mandatory patrol ${index + 1}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
                     </div>
                   </div>
 
